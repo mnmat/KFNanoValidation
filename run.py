@@ -36,6 +36,7 @@ ETAS = [1.5,1.7,1.9,2.1,2.3,2.5,2.7,2.9,3.0,3.1]
 PTS = [1,3,5,10,15,20,50,100]
 LAYERS = np.linspace(1,47,47).astype(int)
 DTYPES = [0,1,2,3]
+MIN_ENTRIES_LANGAUS = 50  # skip Langaus fits/plots below this (many layer/dtype slices are empty by geometry)
 
 def get_hiteff_conditions_and_labels(etas,pts):
   conds = []
@@ -212,7 +213,7 @@ def main():
     res_hists.update(residuals.book(rdf, pcalohit_association))
 
   # Plotting
-  plotter = Plotter()
+  plotter = Plotter()  # PNG only; Plotter(formats=("png", "pdf")) for final plots
 
   outdir_ = f"{outdir}/TrackEfficiency"
   create_dirs(outdir_,True)
@@ -243,6 +244,8 @@ def main():
   create_dirs(outdir_,True)
   for key in result_langaus.keys():
     histos = result_langaus[key]
+    if histos["hist"].GetEntries() < MIN_ENTRIES_LANGAUS:
+      continue
     plotter.langaus(histos["hist"],outdir_,key)
 
   for name, d in res_hists.items():

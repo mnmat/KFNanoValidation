@@ -7,7 +7,7 @@ import os
 def create_dirs(path,add_php=False):
     if not os.path.exists(path):
         os.makedirs(path)
-    if add_php:
+    if add_php and not os.path.exists(os.path.join(path, "index.php")):
         cmd = "cp /eos/home-m/mmatthew/www/index/index.php %s"%path
         os.system(cmd)
 
@@ -44,12 +44,14 @@ def efficiency_points(h_pass, h_total, stat=ROOT.TEfficiency.kFCP):
     return centres[keep], eff[keep], elo[keep], ehi[keep]
 
 class Plotter():
-    def __init__(self):
+    def __init__(self, formats=("png",)):
+        """formats: file types written per plot; add "pdf" for final plots (about 2x slower)."""
         plt.style.use(hep.style.CMS)
+        self.formats = formats
 
     def efficiency(self, h_pass,h_total, output_dir,name):
         points = efficiency_points(h_pass, h_total)
-        if points is None:
+        if points is None or len(points[0]) == 0:   # inconsistent, or no filled bins
             return
         centers, eff, elo, ehi = points
         fig, ax = plt.subplots()
@@ -59,6 +61,7 @@ class Plotter():
         ax.set_ylim(-0.05, 1.15)
         ax.axhline(1.0, color="gray", ls="--", lw=1, alpha=0.5)
         ax.grid(True, alpha=0.3)
+        fig.tight_layout()
         self.save(fig, output_dir, name)
         
     def langaus(self,h,output_dir,name):
@@ -97,7 +100,7 @@ class Plotter():
         ax.set_ylabel("Hits / bin")
         ax.set_xlim(edges[0], edges[-1])
         ax.legend(frameon=False)
-        plt.tight_layout()
+        fig.tight_layout()
         self.save(fig,output_dir,name)
 
     def hist1d(self, h, output_dir, name, fitter=None, xlabel="", ylabel="Hits / bin", label=None):
@@ -124,6 +127,6 @@ class Plotter():
 
     def save(self, fig, output_dir, name):
         create_dirs(output_dir,True)
-        fig.savefig(f"{output_dir}/{name}.png", bbox_inches="tight")
-        fig.savefig(f"{output_dir}/{name}.pdf", bbox_inches="tight")
+        for fmt in self.formats:   # layout is done once by tight_layout in each method
+            fig.savefig(f"{output_dir}/{name}.{fmt}")
         plt.close(fig)
