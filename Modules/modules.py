@@ -1,0 +1,320 @@
+import pdb
+import ROOT
+
+BINNING = {
+    "eta":    (30, -3.0, 3.0),
+    "pt":     (50,  0.0, 100.0),
+    "energy": (50,  0.0, 600.0),
+    "layer": (47, 1, 47),
+}
+
+def get_axis(key):
+    try:
+        return BINNING[key]
+    except KeyError:
+        raise KeyError(f"No binning for '{key}'. Known: {sorted(BINNING)}") from None
+
+
+class Efficiency:
+    """sim2reco -> efficiency (numerator: matched sim objects)
+       reco2sim -> fake rate  (numerator: unmatched reco objects)"""
+
+    def __init__(self, tag = "base", selections=None):
+        # per-direction selection on the *source* collection; None = no selection
+        default = {
+            "sim2reco": "{obj}_isSignal == 1 && abs({obj}_pdgId) == 13 && {obj}_isDenominator == 1 && {obj}_isSignalSeed == 1 && {obj}_crossesCaloBoundary == 1 && {obj}_isLevel_caloBoundary && {obj}_nTruthCaloHits>0",
+            "reco2sim": None,
+        }
+        self.selections = {**default, **(selections or {})}
+        self.tag = tag
+
+    # -- helpers ----------------------------------------------------------- #
+    @staticmethod
+    def _source(association):
+        d = association.direction
+        if d == "sim2reco":
+            return "eff", association.sim.head
+        if d == "reco2sim":
+            return "fake", association.reco.head
+        raise ValueError(f"Unknown direction {d!r} for {association.head}")
+
+    def _tag(self, association, key):
+        kind, _ = self._source(association)
+        return f"{kind}_{association.head}_{key}"
+
+    # -- RDF --------------------------------------------------------------- #
+    def define(self, rdf, association, key, flag_col):
+        kind, obj = self._source(association)
+        tag = self._tag(association, key)
+        var = f"{obj}_{key}"
+
+        # efficiency: pass = matched; fake rate: pass = NOT matched
+        passing = f"{flag_col}_{self.tag} > 0" if kind == "eff" else f"{flag_col}_{self.tag} == 1"
+
+        sel = self.selections.get(association.direction)
+        if sel:
+            mask = f"{tag}_sel"
+            rdf = rdf.Define(mask, sel.format(obj=obj))
+            total, num = f"{var}[{mask}]", f"{var}[{mask} && ({passing})]"
+        else:
+            total, num = var, f"{var}[{passing}]"
+
+        return (rdf.Define(f"{tag}_total_{self.tag}", total)
+                   .Define(f"{tag}_pass_{self.tag}",  num))
+
+    def book(self, rdf, association, key):
+        bins, lo, hi = get_axis(key)
+        tag = self._tag(association, key)
+        title = f"{tag};{key};entries"
+        return {f"{tag}_{self.tag}": {
+            "pass":  rdf.Histo1D((f"{tag}_pass_{self.tag}",  title, bins, lo, hi), f"{tag}_pass_{self.tag}"),
+            "total": rdf.Histo1D((f"{tag}_total_{self.tag}", title, bins, lo, hi), f"{tag}_total_{self.tag}"),
+        }}
+
+
+def eta_str(eta):
+    return f"{str(eta).split('.')[0]}{str(eta).split('.')[1]}"
+
+
+class HitEfficiency:
+
+    def __init__(self, conditions, labels, tag="base"):
+        self.labels = labels
+        self.conditions = conditions
+        self.names = {}
+        self.tag = tag
+
+    @staticmethod
+    def _link(hit_association):
+        # the one place the direction is decided
+        if hit_association.assoc.direction == "sim2reco":
+            return hit_association.simLink
+        return hit_association.recoLink
+
+    def mask_hits(self, rdf, link, cond_expr, column_name, key="layer"):
+        hits = f"{link.children.head}_{key}"     # size comes from the hit collection itself
+        loop = f"""
+        const auto& offset = {link.offset};
+        const auto& count  = {link.count};
+
+        ROOT::VecOps::RVec<int> out_q({hits}.size(), 0);
+        for (std::size_t i = 0; i < offset.size(); ++i) {{
+            const bool pass_obj = {cond_expr};
+            if (!pass_obj) continue;
+
+            const std::size_t o = offset[i];
+            const std::size_t n = count[i];
+            if (o + n > out_q.size())
+                throw std::runtime_error("{column_name}: object " + std::to_string(i) +
+                    " hits [" + std::to_string(o) + "," + std::to_string(o + n) +
+                    ") exceed collection size " + std::to_string(out_q.size()));
+            for (std::size_t j = o; j < o + n; ++j) out_q[j] = 1;
+        }}
+        return out_q;
+        """
+        return rdf.Define(column_name, loop)
+
+    def define(self, rdf, hit_association, key="layer"):
+        link     = self._link(hit_association)
+        hits     = f"{link.children.head}_{key}"
+        pass_hit = f"{link.head}_matched_flag_{self.tag}"
+        if hit_association.assoc.direction == "sim2reco":
+            mask_double_counting = f"{link.head}_matched_flag_no_double_counting_{self.tag}"
+        obj      = link.parent.head
+
+        names = []
+        for condition, label in zip(self.conditions, self.labels):
+            mask_name = f"{hit_association.assoc.head}_{label}_hit_mask"
+            names.append(mask_name)
+            rdf = self.mask_hits(rdf, link, condition.format(obj=obj), mask_name, key)
+            if hit_association.assoc.direction == "reco2sim":
+                rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name}]")
+                      .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name} && {pass_hit}]"))
+            if hit_association.assoc.direction == "sim2reco":
+                rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name} && {link.children.head}_hasRecHit == true]") # Discount SimHits that aren't RecHits
+                      .Define(f"{mask_name}_total_no_double_counting_{self.tag}", f"{hits}[{mask_name} && {mask_double_counting}==1 && {link.children.head}_hasRecHit == true]")
+                      .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name} && {pass_hit}]"))
+        self.names[hit_association.assoc.head] = names
+        return rdf
+    
+    def book(self,rdf, hit_association,key="layer"):
+        bins, lo, hi = get_axis(key)
+        names = self.names[hit_association.assoc.head]
+        d = {}
+        for name in names:
+            if hit_association.assoc.direction == "sim2reco":
+                d[f"{name}_{self.tag}"] = {
+                "pass":  rdf.Histo1D((f"{name}_pass_{self.tag}",  f"{name}_pass_{self.tag}", bins, lo, hi), f"{name}_pass_{self.tag}"),
+                "total": rdf.Histo1D((f"{name}_total_{self.tag}", f"{name}_total_{self.tag}", bins, lo, hi), f"{name}_total_{self.tag}"),
+                "total_no_double_counting": rdf.Histo1D((f"{name}_total_no_double_counting_{self.tag}", f"{name}_total_no_double_counting_{self.tag}", bins, lo, hi), f"{name}_total_no_double_counting_{self.tag}"),
+                }
+            else:
+                d[f"{name}_{self.tag}"] = {
+                "pass":  rdf.Histo1D((f"{name}_pass_{self.tag}",  f"{name}_pass_{self.tag}", bins, lo, hi), f"{name}_pass_{self.tag}"),
+                "total": rdf.Histo1D((f"{name}_total_{self.tag}", f"{name}_total_{self.tag}", bins, lo, hi), f"{name}_total_{self.tag}"),
+                }
+        return d
+
+
+
+
+class Langaus:
+    
+    def __init__(self, conditions,labels,tag="base"):
+        self.labels = labels
+        self.conditions = conditions
+        self.names = {}
+        self.tag = tag
+        
+
+    def define(self,rdf,recHitLinks):
+        hit_names = recHitLinks.children.head
+        names = []
+        
+        # TODO: Filter Objects (potential fake tracks)
+        
+        # TODO: Filter Hits (distance cuts, neighborhood energy cuts)
+        
+        for condition,label in zip(self.conditions,self.labels):
+            rdf = rdf.Define(f"{label}_energy", f"{hit_names}_e_uncalib[{condition}]")
+            names.append(label)
+        self.names[hit_names] = names
+        return rdf
+    
+    def book(self,rdf,recHitLinks,key="hit_energy"):
+        #bins, lo, hi = get_axis(key)
+        names = self.names[recHitLinks.children.head]
+        bins = 20
+        lo = 0
+        hi = 3
+        d = {}
+        for name in names:
+            h = rdf.Histo1D((f"{name}_energy",  f"{name}_energy", bins, lo, hi),f"{name}_energy")
+            d[f"{name}_{self.tag}"] = {
+            "hist":  h,   
+            }
+        return d
+
+
+class Residuals:
+    """KF residuals and pulls w.r.t. the true entry point, as 2D histograms vs layer.
+
+    truth          : applied to every plot. {sim}_<col>[m] = truth particle matched to the KF track
+    conditions     : per track. {reco}_<col>[i] = KF track, {sim}_<col>[m] = its matched truth particle
+    conditions_hit : per hit.   {hits}_<col>
+    """
+
+    AXES = {                       # bins, lo, hi, axis title
+        "resX":  (100, -5, 5, "x_{KF} - x_{true} [cm]"),
+        "resY":  (100, -5, 5, "y_{KF} - y_{true} [cm]"),
+        "pullX": (100, -5, 5, "pull x"),
+        "pullY": (100, -5, 5, "pull y"),
+    }
+
+    # same selection as the sim2reco one in Efficiency
+    TRUTH = (
+        "{sim}_isSignal[m] == 1 && abs({sim}_pdgId[m]) == 13 && "
+        "{sim}_isDenominator[m] == 1 && {sim}_isSignalSeed[m] == 1 && "
+        "{sim}_crossesCaloBoundary[m] == 1 && {sim}_isLevel_caloBoundary[m] && "
+        "{sim}_nTruthCaloHits[m] > 0"
+    )
+
+    def __init__(self, conditions, labels, conditions_hit, labels_hit, tag="base", scale=0.1, truth=TRUTH):
+        self.track_sel = list(zip(labels, conditions))
+        self.hit_sel = list(zip(labels_hit, conditions_hit))
+        self.truth = truth
+        self.tag = tag
+        self.scale = scale         # PCaloHits mm -> cm; 1 if your branch already stores cm
+        self.names = {}
+
+    @staticmethod
+    def _name(hit_assoc):
+        return f"{hit_assoc.recoLink.children.head}2{hit_assoc.simLink.children.head}"
+
+    def make_residuals(self, rdf, hit_assoc):
+        """One entry per KF hit, so the columns stay aligned with layer, dtype, ..."""
+        hits = hit_assoc.recoLink.children.head
+        pcalo = hit_assoc.simLink.children.head
+        name, t = self._name(hit_assoc), self.tag
+        idx = f"{name}_matched_flag_{t}"       # index into PCaloHits, -1 = none
+
+        rdf = rdf.Define(f"{name}_valid_{t}",
+                         f"{idx} >= 0 && {hits}_covXX > 0 && {hits}_covYY > 0")
+        for c in "XY":
+            rdf = rdf.Define(f"{name}_res{c}_{t}", f"""
+            ROOT::VecOps::RVec<float> out({idx}.size(), 0.f);
+            for (std::size_t j = 0; j < out.size(); ++j)
+                if ({idx}[j] >= 0)
+                    out[j] = {hits}_tsos{c}[j] - {self.scale} * {pcalo}_{c.lower()}[{idx}[j]];
+            return out;
+            """)
+            rdf = rdf.Define(f"{name}_pull{c}_{t}", f"""
+            ROOT::VecOps::RVec<float> out({idx}.size(), 0.f);
+            for (std::size_t j = 0; j < out.size(); ++j)
+                if ({name}_valid_{t}[j])
+                    out[j] = {name}_res{c}_{t}[j] / std::sqrt({hits}_cov{c}{c}[j]);
+            return out;
+            """)
+        return rdf
+
+    def mask_hits(self, rdf, hit_assoc, condition, column_name):
+        """Flag the hits of all KF tracks that pass the truth and the track condition."""
+        reco, sim = hit_assoc.recoLink, hit_assoc.simLink
+        cond = f"({self.truth}) && ({condition})".format(reco=reco.parent.head, sim=sim.parent.head)
+        best = f"{hit_assoc.assoc.match.head}_idx_{self.tag}"
+        return rdf.Define(column_name, f"""
+        ROOT::VecOps::RVec<int> out({reco.children.head}_layer.size(), 0);
+        for (std::size_t i = 0; i < {reco.offset}.size(); ++i) {{
+            const std::size_t m = {best}[i];
+            if (m >= {sim.offset}.size()) continue;      // no match, so no residual either
+            if (!({cond})) continue;
+            const std::size_t o = {reco.offset}[i], n = {reco.count}[i];
+            for (std::size_t j = o; j < o + n; ++j) out[j] = 1;
+        }}
+        return out;
+        """)
+
+    def define(self, rdf, hit_assoc):
+        if hit_assoc.direction != "reco2sim":
+            return rdf
+        hits = hit_assoc.recoLink.children.head
+        name, t = self._name(hit_assoc), self.tag
+        rdf = self.make_residuals(rdf, hit_assoc)
+
+        names = []
+        for label, condition in self.track_sel:
+            track_mask = f"{name}_{label}_trackMask_{t}"
+            rdf = self.mask_hits(rdf, hit_assoc, condition, track_mask)
+            for label_hit, condition_hit in self.hit_sel:
+                sel = f"{name}_{label}_{label_hit}"
+                mask = f"{sel}_mask_{t}"
+                rdf = rdf.Define(mask, f"{track_mask} && {name}_valid_{t} && ({condition_hit.format(hits=hits)})")
+                rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
+                for var in self.AXES:
+                    rdf = rdf.Define(f"{sel}_{var}_{t}", f"{name}_{var}_{t}[{mask}]")
+                names.append(sel)
+        self.names[name] = names
+        return rdf
+
+    def book(self, rdf, hit_assoc):
+        if hit_assoc.direction != "reco2sim":
+            return {}
+        t, d = self.tag, {}
+        for sel in self.names[self._name(hit_assoc)]:
+            for var, (bins, lo, hi, title) in self.AXES.items():
+                col = f"{sel}_{var}_{t}"
+                d[col] = {"hist": rdf.Histo2D(
+                    (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi),
+                    f"{sel}_layer_{t}", col)}
+        return d
+
+    @staticmethod
+    def slices(h2, min_entries=50):
+        """{layer: TH1} for every layer with enough entries. Starts the event loop."""
+        h2 = h2.GetPtr() if hasattr(h2, "GetPtr") else h2
+        out = {}
+        for layer in range(1, h2.GetNbinsX() + 1):
+            h = h2.ProjectionY(f"{h2.GetName()}_layer{layer}", layer, layer)
+            if h.Integral() >= min_entries:
+                out[layer] = h
+        return out

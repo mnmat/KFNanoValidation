@@ -1,0 +1,114 @@
+import matplotlib.pyplot as plt  # noqa: E402
+import mplhep as hep  # noqa: E402
+import numpy as np  # noqa: E402
+import ROOT  # noqa: E402
+import os
+
+def create_dirs(path,add_php=False):
+    if not os.path.exists(path):
+        os.makedirs(path)
+    if add_php:
+        cmd = "cp /eos/home-m/mmatthew/www/index/index.php %s"%path
+        os.system(cmd)
+
+def h1(h):
+    n = h.GetNbinsX()
+    edges = np.array([h.GetBinLowEdge(i) for i in range(1, n + 2)])
+    vals = np.array([h.GetBinContent(i) for i in range(1, n + 1)])
+    errs = np.array([h.GetBinError(i) for i in range(1, n + 1)])
+    return edges, vals, errs
+
+class Plotter():
+    def __init__(self):
+        plt.style.use(hep.style.CMS)
+
+    def efficiency(self, h_pass,h_total, output_dir,name):
+        _, passed, _ = h1(h_pass)
+        edges, total, _ = h1(h_total)
+        centers = (edges[:-1] + edges[1:]) / 2
+
+
+        eff = np.divide(passed, total, out=np.zeros_like(passed, float), where=total > 0)
+        # binomial (normal-approx) errors
+        err = np.divide(
+            np.sqrt(np.clip(eff * (1 - eff), 0, None) / np.where(total > 0, total, 1)),
+            1.0,
+        )
+        err = np.where(total > 0, 1.96 * err, 0.0)
+        elo = np.clip(eff - np.clip(eff - err, 0, 1), 0, 1)
+        ehi = np.clip(np.clip(eff + err, 0, 1) - eff, 0, 1)
+        fig, ax = plt.subplots()
+        ax.errorbar(centers, eff, yerr=[elo, ehi], fmt="o", markersize=6, capsize=3)
+#         ax.set_xlabel(xlabel)
+#         ax.set_ylabel(ylabel)
+        ax.set_ylim(-0.05, 1.15)
+        ax.axhline(1.0, color="gray", ls="--", lw=1, alpha=0.5)
+        ax.grid(True, alpha=0.3)
+        self.save(fig, output_dir, name)
+        
+    def langaus(self,h,output_dir,name):
+
+        hist = h.GetPtr()
+        fit  = ROOT.langaus(hist, False)
+
+        # Histogram: bin centres, contents, errors (bins 1..N, no under/overflow)
+        nb      = hist.GetNbinsX()
+        edges   = np.array([hist.GetBinLowEdge(i) for i in range(1, nb + 2)])
+        centres = 0.5 * (edges[:-1] + edges[1:])
+        counts  = np.array([hist.GetBinContent(i) for i in range(1, nb + 1)])
+        errors  = np.array([hist.GetBinError(i)   for i in range(1, nb + 1)])
+
+        # Fit: evaluate the TF1 on a fine grid within its fit range
+        xmin, xmax = fit.GetXmin(), fit.GetXmax()
+        xf = np.linspace(xmin, xmax, 500)
+        yf = np.array([fit.Eval(x) for x in xf])
+
+        # Fit results for the legend
+        names = ["Width", "MP", "Area", "GSigma"]
+        pars  = {n: (fit.GetParameter(i), fit.GetParError(i)) for i, n in enumerate(names)}
+        chi2, ndf = fit.GetChisquare(), fit.GetNDF()
+
+        fig, ax = plt.subplots(figsize=(7, 5))
+        ax.stairs(counts, edges, color="tab:blue", alpha=0.4, label=name)
+        ax.errorbar(centres, counts, yerr=errors, fmt="o", ms=3, color="tab:blue", capsize=0)
+        ax.plot(xf, yf, color="tab:red", lw=2,
+                label=(f"Landau ⊗ Gauss\n"
+                    f"MP = {pars['MP'][0]:.3f} ± {pars['MP'][1]:.3f}\n"
+                    f"Width = {pars['Width'][0]:.3f} ± {pars['Width'][1]:.3f}\n"
+                    f"σ = {pars['GSigma'][0]:.3f} ± {pars['GSigma'][1]:.3f}\n"
+                    f"χ²/ndf = {chi2:.1f}/{ndf}"))
+
+        ax.set_xlabel("Energy [MIP]")
+        ax.set_ylabel("Hits / bin")
+        ax.set_xlim(edges[0], edges[-1])
+        ax.legend(frameon=False)
+        plt.tight_layout()
+        self.save(fig,output_dir,name)
+
+    def hist1d(self, h, output_dir, name, fitter=None, xlabel="", ylabel="Hits / bin", label=None):
+        hist = h.GetPtr() if hasattr(h, "GetPtr") else h 
+        edges, counts, errors = h1(hist)
+        centres = 0.5 * (edges[:-1] + edges[1:])
+
+        fig, ax = plt.subplots(figsize=(7, 5))
+        ax.stairs(counts, edges, color="tab:blue", alpha=0.4, label=label or name)
+        ax.errorbar(centres, counts, yerr=errors, fmt="o", ms=3, color="tab:blue", capsize=0)
+
+        if fitter is not None:
+            fit = fitter.get_fit(hist)
+            xf = np.linspace(fit.GetXmin(), fit.GetXmax(), 500)
+            yf = np.array([fit.Eval(x) for x in xf])
+            ax.plot(xf, yf, color="tab:red", lw=2, label=fitter.get_label(fit))
+
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
+        ax.set_xlim(edges[0], edges[-1])
+        ax.legend(frameon=False)
+        fig.tight_layout()
+        self.save(fig, output_dir, name)
+
+    def save(self, fig, output_dir, name):
+        create_dirs(output_dir,True)
+        fig.savefig(f"{output_dir}/{name}.png", bbox_inches="tight")
+        fig.savefig(f"{output_dir}/{name}.pdf", bbox_inches="tight")
+        plt.close(fig)
