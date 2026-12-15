@@ -65,7 +65,7 @@ def get_langaus_conditions_and_labels(layers,dtypes):
   labels = []
   for dtype in dtypes:
       for layer in layers:
-          conditions = [f"HGCTrackRecHits_layer == {layer}",f"HGCTrackRecHits_dtype >= {dtype}"]
+          conditions = [f"HGCTrackRecHits_layer == {layer}",f"HGCTrackRecHits_dtype == {dtype}"]
           cond_expr = " && ".join(f"({c})" for c in conditions)
           conds.append(cond_expr)
           labels.append(f"layer_{layer}_dtype_{dtype}")

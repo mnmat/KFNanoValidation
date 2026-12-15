@@ -18,25 +18,40 @@ def h1(h):
     errs = np.array([h.GetBinError(i) for i in range(1, n + 1)])
     return edges, vals, errs
 
+def efficiency_points(h_pass, h_total, stat=ROOT.TEfficiency.kFCP):
+    """Efficiency per bin with TEfficiency intervals (default Clopper-Pearson, 68.3% CL).
+    Returns centres, eff, err_low, err_up for bins with total > 0, or None if the
+    histograms are inconsistent (e.g. pass > total in some bin)."""
+    h_pass = h_pass.GetPtr() if hasattr(h_pass, "GetPtr") else h_pass
+    h_total = h_total.GetPtr() if hasattr(h_total, "GetPtr") else h_total
+    if not ROOT.TEfficiency.CheckConsistency(h_pass, h_total):
+        print(f"WARNING: {h_pass.GetName()} / {h_total.GetName()} inconsistent "
+              f"(pass > total in some bin?), skipping")
+        return None
+
+    teff = ROOT.TEfficiency(h_pass, h_total)
+    teff.SetName(f"teff_{h_pass.GetName()}")
+    teff.SetStatisticOption(stat)
+
+    edges, total, _ = h1(h_total)
+    centres = 0.5 * (edges[:-1] + edges[1:])
+    bins = range(1, len(centres) + 1)
+    eff = np.array([teff.GetEfficiency(i) for i in bins])
+    elo = np.array([teff.GetEfficiencyErrorLow(i) for i in bins])
+    ehi = np.array([teff.GetEfficiencyErrorUp(i) for i in bins])
+
+    keep = total > 0
+    return centres[keep], eff[keep], elo[keep], ehi[keep]
+
 class Plotter():
     def __init__(self):
         plt.style.use(hep.style.CMS)
 
     def efficiency(self, h_pass,h_total, output_dir,name):
-        _, passed, _ = h1(h_pass)
-        edges, total, _ = h1(h_total)
-        centers = (edges[:-1] + edges[1:]) / 2
-
-
-        eff = np.divide(passed, total, out=np.zeros_like(passed, float), where=total > 0)
-        # binomial (normal-approx) errors
-        err = np.divide(
-            np.sqrt(np.clip(eff * (1 - eff), 0, None) / np.where(total > 0, total, 1)),
-            1.0,
-        )
-        err = np.where(total > 0, 1.96 * err, 0.0)
-        elo = np.clip(eff - np.clip(eff - err, 0, 1), 0, 1)
-        ehi = np.clip(np.clip(eff + err, 0, 1) - eff, 0, 1)
+        points = efficiency_points(h_pass, h_total)
+        if points is None:
+            return
+        centers, eff, elo, ehi = points
         fig, ax = plt.subplots()
         ax.errorbar(centers, eff, yerr=[elo, ehi], fmt="o", markersize=6, capsize=3)
 #         ax.set_xlabel(xlabel)
