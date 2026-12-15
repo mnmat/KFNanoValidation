@@ -125,6 +125,15 @@ class Plotter():
         fig.tight_layout()
         self.save(fig, output_dir, name)
 
+    def points(self, x, y, yerr, output_dir, name, xlabel="", ylabel=""):
+        fig, ax = plt.subplots(figsize=(7, 5))
+        ax.errorbar(x, y, yerr=yerr, fmt="o", ms=3, color="tab:blue", capsize=0)
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
+        ax.grid(True, alpha=0.3)
+        fig.tight_layout()
+        self.save(fig, output_dir, name)
+
     def save(self, fig, output_dir, name):
         create_dirs(output_dir,True)
         for fmt in self.formats:   # layout is done once by tight_layout in each method

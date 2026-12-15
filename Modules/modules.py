@@ -219,9 +219,9 @@ class Residuals:
         "{sim}_nTruthCaloHits[m] > 0"
     )
 
-    def __init__(self, conditions, labels, conditions_hit, labels_hit, tag="base", scale=0.1, truth=TRUTH):
-        self.track_sel = list(zip(labels, conditions))
-        self.hit_sel = list(zip(labels_hit, conditions_hit))
+    def __init__(self, track_sel, hit_sel, tag="base", scale=0.1, truth=TRUTH):
+        self.track_sel = track_sel
+        self.hit_sel = hit_sel
         self.truth = truth
         self.tag = tag
         self.scale = scale         # PCaloHits mm -> cm; 1 if your branch already stores cm
@@ -281,18 +281,34 @@ class Residuals:
         name, t = self._name(hit_assoc), self.tag
         rdf = self.make_residuals(rdf, hit_assoc)
 
-        names = []
-        for label, condition in self.track_sel:
-            track_mask = f"{name}_{label}_trackMask_{t}"
-            rdf = self.mask_hits(rdf, hit_assoc, condition, track_mask)
-            for label_hit, condition_hit in self.hit_sel:
-                sel = f"{name}_{label}_{label_hit}"
+        names = {}
+        for track_sel in self.track_sel:
+            tsel = track_sel[0]
+            tcond = track_sel[1]
+            
+            tlabel = ""
+            for key in tsel.keys():
+                tlabel = f"{tlabel}_{key}_{tsel[key]}"
+                
+            track_mask = f"{name}_{tlabel}_trackMask_{t}"
+            rdf = self.mask_hits(rdf, hit_assoc, tcond, track_mask)
+            for hit_sel in self.hit_sel:
+                hsel = hit_sel[0]
+                hcond = hit_sel[1]
+                
+                hlabel = ""
+                for key in hsel.keys():
+                    hlabel = f"{hlabel}_{key}_{hsel[key]}"
+                
+                
+                sel = f"{name}_{tlabel}_{hlabel}"
                 mask = f"{sel}_mask_{t}"
-                rdf = rdf.Define(mask, f"{track_mask} && {name}_valid_{t} && ({condition_hit.format(hits=hits)})")
+                rdf = rdf.Define(mask, f"{track_mask} && {name}_valid_{t} && ({hcond.format(hits=hits)})")
                 rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
                 for var in self.AXES:
-                    rdf = rdf.Define(f"{sel}_{var}_{t}", f"{name}_{var}_{t}[{mask}]")
-                names.append(sel)
+                    rdf = rdf.Define(f"{sel}_{var}_{t}", f"{name}_{var}_{t}[{mask}]")               
+                identifier = tuple([tsel[key] for key in tsel.keys()]+[hsel[key] for key in hsel.keys()])
+                names[identifier] = sel
         self.names[name] = names
         return rdf
 
@@ -300,12 +316,15 @@ class Residuals:
         if hit_assoc.direction != "reco2sim":
             return {}
         t, d = self.tag, {}
-        for sel in self.names[self._name(hit_assoc)]:
+        for identifier in self.names[self._name(hit_assoc)].keys():
+            d[identifier] = {}
             for var, (bins, lo, hi, title) in self.AXES.items():
+                sel = self.names[self._name(hit_assoc)][identifier]
                 col = f"{sel}_{var}_{t}"
-                d[col] = {"hist": rdf.Histo2D(
+                
+                d[identifier].update({f"hist_{var}": rdf.Histo2D(
                     (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi),
-                    f"{sel}_layer_{t}", col)}
+                    f"{sel}_layer_{t}", col)})
         return d
 
     @staticmethod

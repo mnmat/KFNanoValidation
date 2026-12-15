@@ -15,6 +15,7 @@ from Modules.modules import *
 from Plotting.plotting import *
 from Plotting.fitting import *
 from Langaus.helpers import *
+from Helpers.helpers import *
 
 ROOT.gROOT.ProcessLine('gErrorIgnoreLevel = kWarning;')
 ROOT.gROOT.ProcessLine('.L /eos/home-m/mmatthew/SWAN_projects/KF/KFv1/NanoAOD/KFNanoValidation/Langaus/langaus.cpp')
@@ -192,25 +193,28 @@ def main():
   pt_edges = PTS
 
   # per track: pt and eta of the matched sim muon
-  conditions, labels = [], []
-  for e0, e1 in zip(eta_edges[:-1], eta_edges[1:]):
-      for p0, p1 in zip(pt_edges[:-1], pt_edges[1:]):
-          labels.append(f"eta{e0*10:.0f}to{e1*10:.0f}_pt{p0}to{p1}")
-          conditions.append(
-              f"abs({{sim}}_eta[m]) >= {e0} && abs({{sim}}_eta[m]) < {e1} && "
-              f"{{sim}}_pt[m] >= {p0} && {{sim}}_pt[m] < {p1}"
-          )
-
+  track_sel = []
+  for i in range(len(eta_edges)-1):
+    for j in range(len(pt_edges)-1):
+        condition = (f"abs({{sim}}_eta[m]) >= {eta_edges[i]} && abs({{sim}}_eta[m]) < {eta_edges[i+1]} && "
+          f"{{sim}}_pt[m] >= {pt_edges[j]} && {{sim}}_pt[m] < {pt_edges[j+1]}")
+        track_sel.append((dict(eta_bin = i, pt_bin = j), condition))
+        
   # per hit: sensor type, in the order of the dtype numbering
   labels_hit     = ["Si120", "Si200", "Si300", "Sc"]
-  conditions_hit = [f"{{hits}}_dtype == {i}" for i in range(len(labels_hit))]
+  hit_sel = [(dict(dtype_bin = i),f"{{hits}}_dtype == {i}") for i in range(len(labels_hit))]
 
-
-  residuals = Residuals(conditions, labels, conditions_hit, labels_hit)  
+  residuals = Residuals(track_sel, hit_sel)  
   res_hists = {}
   for pcalohit_association in pcalohit_associations:
-    rdf = residuals.define(rdf, pcalohit_association)           # residuals, pulls and cuts
-    res_hists.update(residuals.book(rdf, pcalohit_association))
+      rdf = residuals.define(rdf, pcalohit_association)           # residuals, pulls and cuts
+      res_hists.update(residuals.book(rdf, pcalohit_association))
+
+
+  # Summary tables
+  fitter = GaussFit()
+  df = write_summary_table(res_hists,fitter,DTYPES,selection="pull")
+
 
   # Plotting
   plotter = Plotter()  # PNG only; Plotter(formats=("png", "pdf")) for final plots
@@ -248,16 +252,22 @@ def main():
       continue
     plotter.langaus(histos["hist"],outdir_,key)
 
-  for name, d in res_hists.items():
-      coll, eta, pt, sensor, var, tag = name.rsplit("_", 5)
-      is_pull = var.startswith("pull")
-      folder  = f"{outdir}/{'pulls' if is_pull else 'residuals'}/{coll}/{eta}_{pt}/{sensor}"
-      fitter  = GaussFit() if is_pull else None
-      xlabel  = var if is_pull else f"{var} [cm]"
+  table_view(plotter, df, ["layer"], f"{outdir}/ResidualSummary", "Residuals")
 
-      for layer, h in residuals.slices(d["hist"], min_entries=10).items():
-          plotter.hist1d(h, folder, f"{var}_layer{layer}", fitter, xlabel=xlabel,
-                        label=f"{sensor}, layer {layer}\n{eta}, {pt}")
+  for (eta_idx, pt_idx, dtype_idx), hists in res_hists.items():
+      eta = f"eta_{ETAS[eta_idx]}_{ETAS[eta_idx+1]}"
+      pt = f"pt_{PTS[pt_idx]}_{PTS[pt_idx+1]}"
+      sensor = labels_hit[dtype_idx]
+      for hname, h2 in hists.items():
+          var = hname.removeprefix("hist_")
+          is_pull = var.startswith("pull")
+          folder  = f"{outdir}/{'pulls' if is_pull else 'residuals'}/{eta}_{pt}/{sensor}"
+          fitter  = GaussFit() if is_pull else None
+          xlabel  = var if is_pull else f"{var} [cm]"
+
+          for layer, h in residuals.slices(h2, min_entries=10).items():
+              plotter.hist1d(h, folder, f"{var}_layer{layer}", fitter, xlabel=xlabel,
+                            label=f"{sensor}, layer {layer}\n{eta}, {pt}")
 
 if __name__ == '__main__':
   main()
