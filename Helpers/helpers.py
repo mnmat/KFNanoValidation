@@ -14,14 +14,17 @@ def write_summary_table(res_hists,fitter,selection=None):
             for layer in out.keys():
                 edges, counts, errors = h1(out[layer])
                 if not identifier: continue
-                if selection in var:
+                if selection is None or selection in var:      # None: every variable
                     fit = fitter.get_fit(out[layer])
                     parameters = fitter.get_pars(fit)
                     row = {}
                     for sel in identifier:
-                        for key,val in sel:                        
+                        for key,val in sel:
                             row[key] = val
-                    row.update({"layer": layer, "hist_var": var, "hist_entries": int(counts.sum()), "hist_mean": parameters["Mean"][0], "hist_mean_err": parameters["Mean"][1]})
+                    row.update({"layer": layer, "hist_var": var, "hist_entries": int(counts.sum())})
+                    for par, (value, error) in parameters.items():   # all fit parameters, whatever the fitter
+                        row[f"hist_{par.lower()}"] = value
+                        row[f"hist_{par.lower()}_err"] = error
                     rows.append(row)
     df = pd.DataFrame(rows)
     return df
