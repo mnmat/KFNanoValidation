@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 import ROOT
+import Langaus.helpers as _langaus  # loads langaus.cpp (ROOT.langaus); private name so `import *` can't shadow the Langaus class
 
 class FitHistogram(ABC):
     title = ""

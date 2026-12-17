@@ -159,41 +159,49 @@ class HitEfficiency:
 
 
 class Langaus:
-    
-    def __init__(self, conditions,labels,tag="base"):
-        self.labels = labels
-        self.conditions = conditions
+    """Uncalibrated hit energy vs layer, one 2D histogram per hit selection.
+
+    hit_sel : list of (identifier dict, condition), condition per hit: {hits}_<col>
+    Slice per layer with Residuals.slices before fitting.
+    """
+
+    # keep 20 bins in 0-3: langaus.cpp sets its fit limits from fixed bin indices
+    BINS, LO, HI = 20, 0, 3
+
+    def __init__(self, hit_sel, tag="base"):
+        self.hit_sel = hit_sel
         self.names = {}
         self.tag = tag
-        
 
-    def define(self,rdf,recHitLinks):
-        hit_names = recHitLinks.children.head
-        names = []
-        
+    def define(self, rdf, recHitLinks):
+        hits = recHitLinks.children.head
+        t = self.tag
+        names = {}
+
         # TODO: Filter Objects (potential fake tracks)
-        
+
         # TODO: Filter Hits (distance cuts, neighborhood energy cuts)
-        
-        for condition,label in zip(self.conditions,self.labels):
-            rdf = rdf.Define(f"{label}_energy", f"{hit_names}_e_uncalib[{condition}]")
-            names.append(label)
-        self.names[hit_names] = names
+
+        for k, hsel in enumerate(self.hit_sel):
+            hcond = hsel.condition
+            sel_prefix = f"{hits}_langaus_{hsel.label}"
+            mask = f"{sel_prefix}_mask_{t}"
+            rdf = rdf.Define(mask, hcond.format(hits=hits))
+            rdf = rdf.Define(f"{sel_prefix}_layer_{t}", f"{hits}_layer[{mask}]")
+            rdf = rdf.Define(f"{sel_prefix}_energy_{t}", f"{hits}_e_uncalib[{mask}]")
+            names[hsel.identifier()] = sel_prefix
+        self.names[hits] = names
         return rdf
-    
-    def book(self,rdf,recHitLinks,key="hit_energy"):
-        #bins, lo, hi = get_axis(key)
-        names = self.names[recHitLinks.children.head]
-        bins = 20
-        lo = 0
-        hi = 3
-        d = {}
-        for name in names:
-            h = rdf.Histo1D((f"{name}_energy",  f"{name}_energy", bins, lo, hi),f"{name}_energy")
-            d[f"{name}_{self.tag}"] = {
-            "hist":  h,   
-            }
+
+    def book(self, rdf, recHitLinks):
+        t, d = self.tag, {}
+        for identifier, sel in self.names[recHitLinks.children.head].items():
+            col = f"{sel}_energy_{t}"
+            d[identifier] = {"hist_energy": rdf.Histo2D(
+                (col, f"{col};layer;Energy [MIP]", 47, 0.5, 47.5, self.BINS, self.LO, self.HI),
+                f"{sel}_layer_{t}", col)}
         return d
+
 
 
 class Residuals:
@@ -283,31 +291,29 @@ class Residuals:
 
         names = {}
         for track_sel in self.track_sel:
-            tsel = track_sel[0]
-            tcond = track_sel[1]
-            
-            tlabel = ""
-            for key in tsel.keys():
-                tlabel = f"{tlabel}_{key}_{tsel[key]}"
-                
-            track_mask = f"{name}_{tlabel}_trackMask_{t}"
-            rdf = self.mask_hits(rdf, hit_assoc, tcond, track_mask)
+            tsellabel = track_sel.label
+            tselcond = track_sel.condition
+                            
+            track_mask = f"{name}_{tsellabel}_trackMask_{t}"
+            rdf = self.mask_hits(rdf, hit_assoc, tselcond, track_mask)
             for hit_sel in self.hit_sel:
-                hsel = hit_sel[0]
-                hcond = hit_sel[1]
+                hsellabel = hit_sel.label
+                hselcond = hit_sel.condition                
                 
-                hlabel = ""
-                for key in hsel.keys():
-                    hlabel = f"{hlabel}_{key}_{hsel[key]}"
+                sel = f"{name}_{tsellabel}_{hsellabel}"
                 
-                
-                sel = f"{name}_{tlabel}_{hlabel}"
                 mask = f"{sel}_mask_{t}"
-                rdf = rdf.Define(mask, f"{track_mask} && {name}_valid_{t} && ({hcond.format(hits=hits)})")
+                rdf = rdf.Define(mask, f"{track_mask} && {name}_valid_{t} && ({hselcond.format(hits=hits)})")
                 rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
                 for var in self.AXES:
                     rdf = rdf.Define(f"{sel}_{var}_{t}", f"{name}_{var}_{t}[{mask}]")               
-                identifier = tuple([tsel[key] for key in tsel.keys()]+[hsel[key] for key in hsel.keys()])
+                
+                identifier = ()
+                for i in track_sel.identifier():
+                    identifier=identifier+(i,)
+                for i in hit_sel.identifier():
+                    identifier=identifier+(i,)
+                
                 names[identifier] = sel
         self.names[name] = names
         return rdf
@@ -337,3 +343,4 @@ class Residuals:
             if h.Integral() >= min_entries:
                 out[layer] = h
         return out
+

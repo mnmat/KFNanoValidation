@@ -3,6 +3,7 @@ import mplhep as hep  # noqa: E402
 import numpy as np  # noqa: E402
 import ROOT  # noqa: E402
 import os
+import Langaus.helpers as _langaus  # loads langaus.cpp (ROOT.langaus); private name so `import *` can't shadow the Langaus class
 
 def create_dirs(path,add_php=False):
     if not os.path.exists(path):
@@ -66,7 +67,7 @@ class Plotter():
         
     def langaus(self,h,output_dir,name):
 
-        hist = h.GetPtr()
+        hist = h.GetPtr() if hasattr(h, "GetPtr") else h
         fit  = ROOT.langaus(hist, False)
 
         # Histogram: bin centres, contents, errors (bins 1..N, no under/overflow)
@@ -125,9 +126,9 @@ class Plotter():
         fig.tight_layout()
         self.save(fig, output_dir, name)
 
-    def points(self, x, y, yerr, output_dir, name, xlabel="", ylabel=""):
+    def points(self, x, y, yerr,xerr, output_dir, name, xlabel="", ylabel=""):
         fig, ax = plt.subplots(figsize=(7, 5))
-        ax.errorbar(x, y, yerr=yerr, fmt="o", ms=3, color="tab:blue", capsize=0)
+        ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="o", ms=3, color="tab:blue", capsize=0)
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
         ax.grid(True, alpha=0.3)
