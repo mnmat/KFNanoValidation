@@ -59,12 +59,12 @@ def get_hiteff_conditions_and_labels(etas,pts):
   return conds, labels
 
 
-def main():
-
-  path = "/eos/cms/store/group/dpg_hgcal/comm_hgcal/mmatthew/ME0/CMSSW_20_1_0_pre5/KFv1/Experiment/TestNanoVal/0PU"
-  path = "/eos/cms/store/group/dpg_hgcal/comm_hgcal/mmatthew/Integration/CMSSW_20_1_0_pre5/KFv1/Experiments/TestNanoValPcalo/0PU"
-  path = "/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/"
-  outdir = "./Output"
+def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", outdir="./Output"):
+  """Run the full validation on {path}/step3_nano_*.root, write plots to outdir.
+  Returns the residual summary table (used by tests/test_golden.py)."""
+  # other inputs:
+  # path = "/eos/cms/store/group/dpg_hgcal/comm_hgcal/mmatthew/ME0/CMSSW_20_1_0_pre5/KFv1/Experiment/TestNanoVal/0PU"
+  # path = "/eos/cms/store/group/dpg_hgcal/comm_hgcal/mmatthew/Integration/CMSSW_20_1_0_pre5/KFv1/Experiments/TestNanoValPcalo/0PU"
 
   tree = "Events"
 
@@ -246,6 +246,8 @@ def main():
           for layer, h in residuals.slices(h2, min_entries=10).items():
               plotter.hist1d(h, folder, f"{var}_layer{layer}", fitter, xlabel=xlabel,
                             label=f"{sensor}, layer {layer}\n{eta}, {pt}")
+
+  return df
 
 if __name__ == '__main__':
   main()
