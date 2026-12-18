@@ -5,7 +5,9 @@ from Plotting.plotting import *
 
 MIN_ENTRIES = 10  # skip slices with fewer than this many entries
 
-def write_summary_table(res_hists,fitter,selection=None,min_entries=MIN_ENTRIES):
+def write_summary_table(res_hists,stats,selection=None,min_entries=MIN_ENTRIES):
+    """One row per selection, variable and layer.
+    stats: any object with get_stats(hist) -> {name: (value, error)}, e.g. GaussFit, LangausFit, MeanStd, MedianIQR."""
     rows = []
     for identifier in res_hists.keys():
         histograms = res_hists[identifier]
@@ -15,14 +17,13 @@ def write_summary_table(res_hists,fitter,selection=None,min_entries=MIN_ENTRIES)
                 edges, counts, errors = h1(out[layer])
                 if not identifier: continue
                 if selection is None or selection in var:      # None: every variable
-                    fit = fitter.get_fit(out[layer])
-                    parameters = fitter.get_pars(fit)
+                    parameters = stats.get_stats(out[layer])
                     row = {}
                     for sel in identifier:
                         for key,val in sel:
                             row[key] = val
                     row.update({"layer": layer, "hist_var": var, "hist_entries": int(counts.sum())})
-                    for par, (value, error) in parameters.items():   # all fit parameters, whatever the fitter
+                    for par, (value, error) in parameters.items():   # every value that stats returns
                         row[f"hist_{par.lower()}"] = value
                         row[f"hist_{par.lower()}_err"] = error
                     rows.append(row)

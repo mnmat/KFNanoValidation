@@ -168,8 +168,8 @@ class Uncertainty:
     """
 
     AXES = {                       # bins, lo, hi, axis title
-        "sigmaX": (100, 0, 0.25, "#sigma_{x} [cm]"),
-        "sigmaY": (100, 0, 0.25, "#sigma_{y} [cm]"),
+        "sigmaX": (200, 0, 0.5, "#sigma_{x} [cm]"),
+        "sigmaY": (200, 0, 0.5, "#sigma_{y} [cm]"),
         "corrXY": (100, -1, 1, "corr(x, y)"),
     }
 

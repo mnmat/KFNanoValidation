@@ -207,6 +207,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   df_res = write_summary_table(res_hists,fitter,selection="pull")
   fitter = LangausFit()
   df_lan = write_summary_table(result_langaus,fitter,selection="energy",min_entries=MIN_ENTRIES_LANGAUS)
+  df_unc = write_summary_table(result_uncertainty,MedianIQR())   # median: the distributions have a long upper tail
 
 
   # Plotting
@@ -244,6 +245,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
 
   table_view(plotter, df_res, ["layer"], f"{outdir}/ResidualSummary", "Residuals")
   table_view(plotter, df_lan, ["layer"], f"{outdir}/LangausSummary", "Langaus")
+  table_view(plotter, df_unc, ["layer"], f"{outdir}/UncertaintySummary", "Uncertainty")
 
 
   return df_res
