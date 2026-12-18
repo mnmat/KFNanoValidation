@@ -162,7 +162,7 @@ class Langaus:
     """Uncalibrated hit energy vs layer, one 2D histogram per hit selection.
 
     hit_sel : list of (identifier dict, condition), condition per hit: {hits}_<col>
-    Slice per layer with Residuals.slices before fitting.
+    Slice per layer with slices() (Plotting.plotting) before fitting.
     """
 
     # keep 20 bins in 0-3: langaus.cpp sets its fit limits from fixed bin indices
@@ -332,15 +332,4 @@ class Residuals:
                     (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi),
                     f"{sel}_layer_{t}", col)})
         return d
-
-    @staticmethod
-    def slices(h2, min_entries=50):
-        """{layer: TH1} for every layer with enough entries. Starts the event loop."""
-        h2 = h2.GetPtr() if hasattr(h2, "GetPtr") else h2
-        out = {}
-        for layer in range(1, h2.GetNbinsX() + 1):
-            h = h2.ProjectionY(f"{h2.GetName()}_layer{layer}", layer, layer)
-            if h.Integral() >= min_entries:
-                out[layer] = h
-        return out
 

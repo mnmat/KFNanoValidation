@@ -195,7 +195,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   fitter = GaussFit()
   df_res = write_summary_table(res_hists,fitter,selection="pull")
   fitter = LangausFit()
-  df_lan = write_summary_table(result_langaus,fitter,selection="energy")
+  df_lan = write_summary_table(result_langaus,fitter,selection="energy",min_entries=MIN_ENTRIES_LANGAUS)
 
 
   # Plotting
@@ -226,26 +226,9 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
     if "total_no_double_counting" in histos.keys():
       plotter.efficiency(histos["pass"],histos["total_no_double_counting"],outdir_,key)
 
-  outdir_ = f"{outdir}/Langaus"
-  create_dirs(outdir_,True)
-  for identifier, hists in result_langaus.items():
-    label = "_".join(f"{k}_{v}" for axis in identifier for k, v in axis)   # identifier: one tuple of (name, value) pairs per axis
-    for layer, h in residuals.slices(hists["hist_energy"], min_entries=MIN_ENTRIES_LANGAUS).items():
-      plotter.langaus(h,outdir_,f"layer_{layer}_{label}")
 
-  outdir_ = f"{outdir}/Residuals"
-  for identifier, hists in res_hists.items():
-      coords = dict(pair for axis in identifier for pair in axis)
-      label = "_".join(f"{k}_{v}" for k, v in coords.items())
-      legend = slice_title(coords, [k for k in coords if not k.endswith(DESCRIPTIVE)])   # e.g. "2.5 <= eta < 2.7, 20 <= pt < 50, Si300"
-      for hname, h2 in hists.items():
-          var = hname.removeprefix("hist_")
-          is_pull = var.startswith("pull")
-          fitter  = GaussFit() if is_pull else None
-          xlabel  = var if is_pull else f"{var} [cm]"
-          for layer, h in residuals.slices(h2, min_entries=10).items():
-              plotter.hist1d(h, outdir_, f"{var}_layer{layer}_{label}", fitter, xlabel=xlabel,
-                            label=f"layer {layer}\n{legend}")
+  plot_slices(plotter,result_langaus,f"{outdir}/Langaus",min_entries=MIN_ENTRIES_LANGAUS)
+  plot_slices(plotter,res_hists,f"{outdir}/Residuals")
 
   table_view(plotter, df_res, ["layer"], f"{outdir}/ResidualSummary", "Residuals")
   table_view(plotter, df_lan, ["layer"], f"{outdir}/LangausSummary", "Langaus")

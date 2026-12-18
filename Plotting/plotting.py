@@ -3,7 +3,6 @@ import mplhep as hep  # noqa: E402
 import numpy as np  # noqa: E402
 import ROOT  # noqa: E402
 import os
-import Langaus.helpers as _langaus  # loads langaus.cpp (ROOT.langaus); private name so `import *` can't shadow the Langaus class
 
 def create_dirs(path,add_php=False):
     if not os.path.exists(path):
@@ -44,6 +43,16 @@ def efficiency_points(h_pass, h_total, stat=ROOT.TEfficiency.kFCP):
     keep = total > 0
     return centres[keep], eff[keep], elo[keep], ehi[keep]
 
+def slices(h2, min_entries=50):
+    """{layer: TH1} for every layer with enough entries. Starts the event loop."""
+    h2 = h2.GetPtr() if hasattr(h2, "GetPtr") else h2
+    out = {}
+    for layer in range(1, h2.GetNbinsX() + 1):
+        h = h2.ProjectionY(f"{h2.GetName()}_layer{layer}", layer, layer)
+        if h.Integral() >= min_entries:
+            out[layer] = h
+    return out
+
 class Plotter():
     def __init__(self, formats=("png",)):
         """formats: file types written per plot; add "pdf" for final plots (about 2x slower)."""
@@ -64,45 +73,6 @@ class Plotter():
         ax.grid(True, alpha=0.3)
         fig.tight_layout()
         self.save(fig, output_dir, name)
-        
-    def langaus(self,h,output_dir,name):
-
-        hist = h.GetPtr() if hasattr(h, "GetPtr") else h
-        fit  = ROOT.langaus(hist, False)
-
-        # Histogram: bin centres, contents, errors (bins 1..N, no under/overflow)
-        nb      = hist.GetNbinsX()
-        edges   = np.array([hist.GetBinLowEdge(i) for i in range(1, nb + 2)])
-        centres = 0.5 * (edges[:-1] + edges[1:])
-        counts  = np.array([hist.GetBinContent(i) for i in range(1, nb + 1)])
-        errors  = np.array([hist.GetBinError(i)   for i in range(1, nb + 1)])
-
-        # Fit: evaluate the TF1 on a fine grid within its fit range
-        xmin, xmax = fit.GetXmin(), fit.GetXmax()
-        xf = np.linspace(xmin, xmax, 500)
-        yf = np.array([fit.Eval(x) for x in xf])
-
-        # Fit results for the legend
-        names = ["Width", "MP", "Area", "GSigma"]
-        pars  = {n: (fit.GetParameter(i), fit.GetParError(i)) for i, n in enumerate(names)}
-        chi2, ndf = fit.GetChisquare(), fit.GetNDF()
-
-        fig, ax = plt.subplots(figsize=(7, 5))
-        ax.stairs(counts, edges, color="tab:blue", alpha=0.4, label=name)
-        ax.errorbar(centres, counts, yerr=errors, fmt="o", ms=3, color="tab:blue", capsize=0)
-        ax.plot(xf, yf, color="tab:red", lw=2,
-                label=(f"Landau ⊗ Gauss\n"
-                    f"MP = {pars['MP'][0]:.3f} ± {pars['MP'][1]:.3f}\n"
-                    f"Width = {pars['Width'][0]:.3f} ± {pars['Width'][1]:.3f}\n"
-                    f"σ = {pars['GSigma'][0]:.3f} ± {pars['GSigma'][1]:.3f}\n"
-                    f"χ²/ndf = {chi2:.1f}/{ndf}"))
-
-        ax.set_xlabel("Energy [MIP]")
-        ax.set_ylabel("Hits / bin")
-        ax.set_xlim(edges[0], edges[-1])
-        ax.legend(frameon=False)
-        fig.tight_layout()
-        self.save(fig,output_dir,name)
 
     def hist1d(self, h, output_dir, name, fitter=None, xlabel="", ylabel="Hits / bin", label=None):
         hist = h.GetPtr() if hasattr(h, "GetPtr") else h 

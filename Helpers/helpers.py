@@ -1,16 +1,16 @@
 import pandas as pd
 
-from Plotting.plotting import h1
-from Modules.modules import Residuals
+from Plotting.fitting import *
+from Plotting.plotting import *
 
 MIN_ENTRIES = 10  # skip slices with fewer than this many entries
 
-def write_summary_table(res_hists,fitter,selection=None):
+def write_summary_table(res_hists,fitter,selection=None,min_entries=MIN_ENTRIES):
     rows = []
     for identifier in res_hists.keys():
         histograms = res_hists[identifier]
         for var in histograms.keys():
-            out = Residuals.slices(histograms[var], min_entries=MIN_ENTRIES)
+            out = slices(histograms[var], min_entries=min_entries)
             for layer in out.keys():
                 edges, counts, errors = h1(out[layer])
                 if not identifier: continue
@@ -31,6 +31,17 @@ def write_summary_table(res_hists,fitter,selection=None):
 
 
 DESCRIPTIVE = ("_lo", "_hi", "_label")   # describe a bin; never group by them
+AXIS_UNITS = {
+    "energy":"[MIP]",
+    "resX":"[cm]",
+    "resY":"[cm]",
+}
+
+FITTERS = {
+    "pullX": GaussFit(),
+    "pullY": GaussFit(),
+    "energy": LangausFit(),
+}
 
 def slice_title(row, rest):
     """Readable title from one row of a group, e.g. '3 <= pt < 5, Si300, layer 39'."""
@@ -44,6 +55,19 @@ def slice_title(row, rest):
         else:
             parts.append(f"{a} {row[a]}")
     return ", ".join(parts)
+
+def plot_slices(plotter, results, output_dir, min_entries=MIN_ENTRIES):
+    """One 1D plot per selection, variable and layer. Variables without an entry in FITTERS are drawn without a fit."""
+    for identifier, hists in results.items():
+        coords = dict(pair for axis in identifier for pair in axis)   # identifier: one tuple of (name, value) pairs per axis
+        label = "_".join(f"{k}_{v}" for k, v in coords.items())
+        legend = slice_title(coords, [k for k in coords if not k.endswith(DESCRIPTIVE)])   # e.g. "2.5 <= eta < 2.7, 20 <= pt < 50, Si300"
+        for hname, h2 in hists.items():
+            var = hname.removeprefix("hist_")
+            xlabel = f"{var} {AXIS_UNITS.get(var, '')}".strip()
+            for layer, h in slices(h2, min_entries).items():
+                plotter.hist1d(h, output_dir, f"{var}_layer{layer}_{label}", FITTERS.get(var),
+                               xlabel=xlabel, label=f"layer {layer}\n{legend}")
 
 def table_view(plotter, df, xaxes, output_dir, name):
     """One points plot per hist_ column, per variable, vs each x axis, for every combination of the other axes."""
