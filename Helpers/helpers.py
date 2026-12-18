@@ -35,6 +35,8 @@ AXIS_UNITS = {
     "energy":"[MIP]",
     "resX":"[cm]",
     "resY":"[cm]",
+    "sigmaX":"[cm]",
+    "sigmaY":"[cm]",
 }
 
 FITTERS = {

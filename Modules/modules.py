@@ -157,6 +157,64 @@ class HitEfficiency:
 
 
 
+class Uncertainty:
+    """KF position uncertainty (standard deviation, cm) vs layer, one 2D histogram per hit selection and variable.
+
+    Needs only the KF track hits, no truth information.
+    sigmaX, sigmaY : sqrt(covXX), sqrt(covYY)
+    corrXY         : covXY / (sigmaX * sigmaY), between -1 and 1; the tilt of the confidence ellipse.
+                     covXY itself can be negative, so it has no square root.
+    hit_sel : list of Selections, condition per hit: {hits}_<col>
+    """
+
+    AXES = {                       # bins, lo, hi, axis title
+        "sigmaX": (100, 0, 0.25, "#sigma_{x} [cm]"),
+        "sigmaY": (100, 0, 0.25, "#sigma_{y} [cm]"),
+        "corrXY": (100, -1, 1, "corr(x, y)"),
+    }
+
+    def __init__(self, hit_sel, tag="base"):
+        self.hit_sel = hit_sel
+        self.names = {}
+        self.tag = tag
+
+    def make_uncertainties(self, rdf, hits):
+        """One entry per KF hit, so the columns stay aligned with layer, dtype, ..."""
+        xx, xy, yy = f"{hits}_covXX", f"{hits}_covXY", f"{hits}_covYY"
+        return (rdf.Define(f"{hits}_sigmaX_{self.tag}", f"sqrt({xx})")
+                   .Define(f"{hits}_sigmaY_{self.tag}", f"sqrt({yy})")
+                   .Define(f"{hits}_corrXY_{self.tag}", f"{xy} / sqrt({xx} * {yy})"))
+
+    def define(self, rdf, recHitLinks):
+        hits = recHitLinks.children.head
+        t = self.tag
+        rdf = self.make_uncertainties(rdf, hits)
+
+        # TODO: Filter Objects (potential fake tracks)
+
+        names = {}
+        for hsel in self.hit_sel:
+            sel = f"{hits}_uncertainty_{hsel.label}"
+            mask = f"{sel}_mask_{t}"
+            rdf = rdf.Define(mask, f"{hits}_covXX > 0 && {hits}_covYY > 0 && ({hsel.condition.format(hits=hits)})")
+            rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
+            for var in self.AXES:
+                rdf = rdf.Define(f"{sel}_{var}_{t}", f"{hits}_{var}_{t}[{mask}]")
+            names[hsel.identifier()] = sel
+        self.names[hits] = names
+        return rdf
+
+    def book(self, rdf, recHitLinks):
+        t, d = self.tag, {}
+        for identifier, sel in self.names[recHitLinks.children.head].items():
+            d[identifier] = {}
+            for var, (bins, lo, hi, title) in self.AXES.items():
+                col = f"{sel}_{var}_{t}"
+                d[identifier][f"hist_{var}"] = rdf.Histo2D(
+                    (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi),
+                    f"{sel}_layer_{t}", col)
+        return d
+
 
 class Langaus:
     """Uncalibrated hit energy vs layer, one 2D histogram per hit selection.

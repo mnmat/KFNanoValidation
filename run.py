@@ -190,6 +190,17 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
       rdf = residuals.define(rdf, pcalohit_association)           # residuals, pulls and cuts
       res_hists.update(residuals.book(rdf, pcalohit_association))
 
+  ## Uncertainty
+  module = Uncertainty(hit_sel)
+  book_uncertainty = []
+  for key in recohitLinks.keys():
+    kfHitLinks = recohitLinks[key]
+    rdf = module.define(rdf,kfHitLinks)
+    book_uncertainty.append(module.book(rdf,kfHitLinks))
+  result_uncertainty = {}
+  for book in book_uncertainty:
+    result_uncertainty.update(book)
+  
 
   # Summary tables
   fitter = GaussFit()
@@ -229,6 +240,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
 
   plot_slices(plotter,result_langaus,f"{outdir}/Langaus",min_entries=MIN_ENTRIES_LANGAUS)
   plot_slices(plotter,res_hists,f"{outdir}/Residuals")
+  plot_slices(plotter,result_uncertainty,f"{outdir}/Uncertainty")
 
   table_view(plotter, df_res, ["layer"], f"{outdir}/ResidualSummary", "Residuals")
   table_view(plotter, df_lan, ["layer"], f"{outdir}/LangausSummary", "Langaus")
