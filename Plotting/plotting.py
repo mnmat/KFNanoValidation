@@ -73,9 +73,12 @@ def slices(h2, min_entries=50):
     h2 = h2.GetPtr() if hasattr(h2, "GetPtr") else h2
     out = {}
     for layer in range(1, h2.GetNbinsX() + 1):
+        if h2.Integral(layer, layer, 1, h2.GetNbinsY()) < min_entries:    # before projecting: most layers are empty
+            continue
         h = h2.ProjectionY(f"{h2.GetName()}_layer{layer}", layer, layer)
-        if h.Integral() >= min_entries:
-            out[layer] = h
+        h.SetDirectory(ROOT.nullptr)     # python owns it; thousands of histograms registered in ROOT make the exit very slow
+        ROOT.SetOwnership(h, True)
+        out[layer] = h
     return out
 
 class Plotter():

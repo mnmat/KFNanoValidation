@@ -75,10 +75,15 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   pt_axis = RangeAxis("pt","{sim}_pt[m]",PTS)
   dtype_axis = ValueAxis("dtype","{hits}_dtype",DTYPES,labels=["Si120", "Si200", "Si300", "Sc"])
 
+  # same binning from the KF track, for the modules that need no truth
+  eta_axis_reco = RangeAxis("eta","abs({reco}_eta[i])", ETAS)
+  pt_axis_reco = RangeAxis("pt","{reco}_pt[i]",PTS)
+
   hit_sel = make_selections([dtype_axis])
 
   axes = [eta_axis, pt_axis]
   track_sel = make_selections(axes)
+  track_sel_reco = make_selections([eta_axis_reco, pt_axis_reco])
 
   # Setup Objects
 
@@ -174,7 +179,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
 
   ## Langaus Plots
   # per hit: sensor type; layer is the x axis of the 2D histogram
-  module = Langaus(hit_sel)
+  module = Langaus(track_sel_reco, hit_sel)
   book_langaus = []
   for key in recohitLinks.keys():
     kfHitLinks = recohitLinks[key]
@@ -191,7 +196,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
       res_hists.update(residuals.book(rdf, pcalohit_association))
 
   ## Uncertainty
-  module = Uncertainty(hit_sel)
+  module = Uncertainty(track_sel_reco, hit_sel)
   book_uncertainty = []
   for key in recohitLinks.keys():
     kfHitLinks = recohitLinks[key]
@@ -248,7 +253,8 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   table_view(plotter, df_unc, ["layer"], f"{outdir}/UncertaintySummary", "Uncertainty")
 
   create2DMaps(plotter,df_res,["eta"],["layer"],f"{outdir}/ResidualMaps", "Residuals")  
-  # create2DMaps(plotter,df_lan,["eta"],["layer"],f"{outdir}/LangausMaps", "Langaus")  
+  create2DMaps(plotter,df_lan,["eta"],["layer"],f"{outdir}/LangausMaps", "Langaus")
+  create2DMaps(plotter,df_unc,["eta"],["layer"],f"{outdir}/UncertaintyMaps", "Uncertainty")  
 
   return df_res
 

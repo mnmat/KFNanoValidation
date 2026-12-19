@@ -157,14 +157,29 @@ class HitEfficiency:
 
 
 
+def mask_track_hits(rdf, link, condition, column_name):
+    """Flag the hits of all KF tracks that pass the track condition ({reco}_<col>[i]). Needs no truth information."""
+    cond = condition.format(reco=link.parent.head)
+    return rdf.Define(column_name, f"""
+    ROOT::VecOps::RVec<int> out({link.children.head}_layer.size(), 0);
+    for (std::size_t i = 0; i < {link.offset}.size(); ++i) {{
+        if (!({cond})) continue;
+        const std::size_t o = {link.offset}[i], n = {link.count}[i];
+        for (std::size_t j = o; j < o + n; ++j) out[j] = 1;
+    }}
+    return out;
+    """)
+
+
 class Uncertainty:
-    """KF position uncertainty (standard deviation, cm) vs layer, one 2D histogram per hit selection and variable.
+    """KF position uncertainty (standard deviation, cm) vs layer, one 2D histogram per track selection, hit selection and variable.
 
     Needs only the KF track hits, no truth information.
     sigmaX, sigmaY : sqrt(covXX), sqrt(covYY)
     corrXY         : covXY / (sigmaX * sigmaY), between -1 and 1; the tilt of the confidence ellipse.
                      covXY itself can be negative, so it has no square root.
-    hit_sel : list of Selections, condition per hit: {hits}_<col>
+    track_sel : list of Selections, condition per KF track: {reco}_<col>[i]
+    hit_sel   : list of Selections, condition per hit:      {hits}_<col>
     """
 
     AXES = {                       # bins, lo, hi, axis title
@@ -173,7 +188,8 @@ class Uncertainty:
         "corrXY": (100, -1, 1, "corr(x, y)"),
     }
 
-    def __init__(self, hit_sel, tag="base"):
+    def __init__(self, track_sel, hit_sel, tag="base"):
+        self.track_sel = track_sel
         self.hit_sel = hit_sel
         self.names = {}
         self.tag = tag
@@ -193,14 +209,17 @@ class Uncertainty:
         # TODO: Filter Objects (potential fake tracks)
 
         names = {}
-        for hsel in self.hit_sel:
-            sel = f"{hits}_uncertainty_{hsel.label}"
-            mask = f"{sel}_mask_{t}"
-            rdf = rdf.Define(mask, f"{hits}_covXX > 0 && {hits}_covYY > 0 && ({hsel.condition.format(hits=hits)})")
-            rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
-            for var in self.AXES:
-                rdf = rdf.Define(f"{sel}_{var}_{t}", f"{hits}_{var}_{t}[{mask}]")
-            names[hsel.identifier()] = sel
+        for track_sel in self.track_sel:
+            track_mask = f"{hits}_uncertainty_{track_sel.label}_trackMask_{t}"
+            rdf = mask_track_hits(rdf, recHitLinks, track_sel.condition, track_mask)
+            for hit_sel in self.hit_sel:
+                sel = f"{hits}_uncertainty_{track_sel.label}_{hit_sel.label}"
+                mask = f"{sel}_mask_{t}"
+                rdf = rdf.Define(mask, f"{track_mask} && {hits}_covXX > 0 && {hits}_covYY > 0 && ({hit_sel.condition.format(hits=hits)})")
+                rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
+                for var in self.AXES:
+                    rdf = rdf.Define(f"{sel}_{var}_{t}", f"{hits}_{var}_{t}[{mask}]")
+                names[track_sel.identifier() + hit_sel.identifier()] = sel
         self.names[hits] = names
         return rdf
 
@@ -217,16 +236,18 @@ class Uncertainty:
 
 
 class Langaus:
-    """Uncalibrated hit energy vs layer, one 2D histogram per hit selection.
+    """Uncalibrated hit energy vs layer, one 2D histogram per track and hit selection.
 
-    hit_sel : list of (identifier dict, condition), condition per hit: {hits}_<col>
+    track_sel : list of Selections, condition per KF track: {reco}_<col>[i]
+    hit_sel   : list of Selections, condition per hit:      {hits}_<col>
     Slice per layer with slices() (Plotting.plotting) before fitting.
     """
 
     # keep 20 bins in 0-3: langaus.cpp sets its fit limits from fixed bin indices
     BINS, LO, HI = 20, 0, 3
 
-    def __init__(self, hit_sel, tag="base"):
+    def __init__(self, track_sel, hit_sel, tag="base"):
+        self.track_sel = track_sel
         self.hit_sel = hit_sel
         self.names = {}
         self.tag = tag
@@ -240,14 +261,16 @@ class Langaus:
 
         # TODO: Filter Hits (distance cuts, neighborhood energy cuts)
 
-        for k, hsel in enumerate(self.hit_sel):
-            hcond = hsel.condition
-            sel_prefix = f"{hits}_langaus_{hsel.label}"
-            mask = f"{sel_prefix}_mask_{t}"
-            rdf = rdf.Define(mask, hcond.format(hits=hits))
-            rdf = rdf.Define(f"{sel_prefix}_layer_{t}", f"{hits}_layer[{mask}]")
-            rdf = rdf.Define(f"{sel_prefix}_energy_{t}", f"{hits}_e_uncalib[{mask}]")
-            names[hsel.identifier()] = sel_prefix
+        for track_sel in self.track_sel:
+            track_mask = f"{hits}_langaus_{track_sel.label}_trackMask_{t}"
+            rdf = mask_track_hits(rdf, recHitLinks, track_sel.condition, track_mask)
+            for hit_sel in self.hit_sel:
+                sel = f"{hits}_langaus_{track_sel.label}_{hit_sel.label}"
+                mask = f"{sel}_mask_{t}"
+                rdf = rdf.Define(mask, f"{track_mask} && ({hit_sel.condition.format(hits=hits)})")
+                rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
+                rdf = rdf.Define(f"{sel}_energy_{t}", f"{hits}_e_uncalib[{mask}]")
+                names[track_sel.identifier() + hit_sel.identifier()] = sel
         self.names[hits] = names
         return rdf
 
