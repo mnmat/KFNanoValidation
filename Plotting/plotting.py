@@ -3,6 +3,15 @@ import mplhep as hep  # noqa: E402
 import numpy as np  # noqa: E402
 import ROOT  # noqa: E402
 import os
+import seaborn as sns
+from matplotlib.collections import LineCollection
+from matplotlib.colors import LinearSegmentedColormap
+
+# ROOT's kBird colours (9 control points)
+_red   = [0.2082, 0.0592, 0.0780, 0.0232, 0.1802, 0.5301, 0.8186, 0.9956, 0.9764]
+_green = [0.1664, 0.3599, 0.5041, 0.6419, 0.7178, 0.7492, 0.7328, 0.7862, 0.9832]
+_blue  = [0.5293, 0.8684, 0.8385, 0.7914, 0.6425, 0.4662, 0.3499, 0.1968, 0.0539]
+kbird_cmap = LinearSegmentedColormap.from_list("kBird", list(zip(_red, _green, _blue)), N=255)
 
 def create_dirs(path,add_php=False):
     if not os.path.exists(path):
@@ -17,6 +26,22 @@ def h1(h):
     vals = np.array([h.GetBinContent(i) for i in range(1, n + 1)])
     errs = np.array([h.GetBinError(i) for i in range(1, n + 1)])
     return edges, vals, errs
+
+def add_iso_line(ax,pivot, value, color):
+    v = pivot.lt(value).astype(int).diff(axis=1).fillna(False).to_numpy()
+    h = pivot.lt(value).astype(int).diff(axis=0).fillna(False).to_numpy()
+    
+    try:
+        l = np.argwhere(v.T)    
+        vlines = np.array(list(zip(l, np.stack((l[:,0], l[:,1]+1)).T)))
+        
+        l = np.argwhere(h.T)    
+        hlines = np.array(list(zip(l, np.stack((l[:,0]+1, l[:,1])).T)))
+        
+        lines = np.vstack((vlines, hlines))
+        ax.add_collection(LineCollection(lines, lw=3, colors=color ))
+    except:
+        pass
 
 def efficiency_points(h_pass, h_total, stat=ROOT.TEfficiency.kFCP):
     """Efficiency per bin with TEfficiency intervals (default Clopper-Pearson, 68.3% CL).
@@ -104,6 +129,32 @@ class Plotter():
         ax.grid(True, alpha=0.3)
         fig.tight_layout()
         self.save(fig, output_dir, name)
+
+    def plot_heatmap(self,pivot,label,output_dir,name,isoline=False,isoline_values=[1.03,0.97]):
+
+        fig,ax = plt.subplots(figsize = (10,9))
+        res = sns.heatmap(pivot,linewidths=0.0,rasterized=True,cmap=kbird_cmap,ax=ax)
+        ax.invert_yaxis()      # seaborn puts the first row on top
+
+        # Drawing the frame
+        for _, spine in res.spines.items():
+            spine.set_visible(True)
+            spine.set_linewidth(1)
+
+        # Access the colorbar
+        colorbar = ax.collections[0].colorbar
+
+        # Set colorbar outline (border) to black
+        colorbar.outline.set_edgecolor('black')
+        colorbar.outline.set_linewidth(1.5)
+        colorbar.set_label(label)
+
+        if isoline:
+            for val in isoline_values:
+                add_iso_line(ax,pivot,val,"red")
+                
+        fig.tight_layout()
+        self.save(fig,output_dir,name)
 
     def save(self, fig, output_dir, name):
         create_dirs(output_dir,True)

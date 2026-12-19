@@ -31,6 +31,7 @@ def write_summary_table(res_hists,stats,selection=None,min_entries=MIN_ENTRIES):
     return df
 
 
+LAYERS = range(1, 48)
 DESCRIPTIVE = ("_lo", "_hi", "_label")   # describe a bin; never group by them
 AXIS_UNITS = {
     "energy":"[MIP]",
@@ -105,3 +106,42 @@ def table_view(plotter, df, xaxes, output_dir, name):
                     plotter.points(xval, tmp[f"hist_{yaxis}"], tmp[f"hist_{yaxis}_err"],xerr,
                                    output_dir, f"{name}_{variable}_{yaxis}_vs_{xaxis}_{title}",
                                    xlabel=xaxis, ylabel=f"{variable} {yaxis}")
+
+def create2DMaps(plotter, df, yaxes, xaxes, output_dir, name):
+    """One heatmap per hist_ column, per variable, for each y axis vs x axis, for every combination of the other axes.
+    Cells without a value are drawn empty: all 47 layers, and every bin of the other axes that occurs somewhere in df."""
+    if df.empty:   # e.g. no slice passed the minimum entries
+        print(f"WARNING: summary table for {name} is empty, no maps")
+        return
+    axes = [key for key in df.keys() if "hist" not in key]
+    values = [key.removeprefix("hist_") for key in df.keys() if "hist" in key and "var" not in key and "_err" not in key and "entries" not in key]
+    variables = df["hist_var"].unique()
+
+    for xaxis in xaxes:
+        for yaxis in yaxes:
+            missing = [a for a in (xaxis, yaxis) if a not in axes and f"{a}_bin" not in axes]
+            if missing:
+                print(f"WARNING: {name} has no axis {missing}, no {yaxis} vs {xaxis} map")
+                continue
+            # same rule as in table_view, for both axes
+            rest = [a for a in axes
+                    if a not in (xaxis, yaxis) and not a.startswith((f"{xaxis}_", f"{yaxis}_")) and not a.endswith(DESCRIPTIVE)]
+
+            table = df.copy()
+            ticks = {}                           # all positions on each axis, also those missing in a single map
+            for axis in (xaxis, yaxis):
+                if f"{axis}_lo" in table:        # range axis: bin centre; value axis or layer: the column itself
+                    table[axis] = ((table[f"{axis}_lo"] + table[f"{axis}_hi"]) / 2).round(3)
+                ticks[axis] = LAYERS if axis == "layer" else sorted(table[axis].unique())
+
+            for key, sub in (table.groupby(rest) if rest else [((), table)]):
+                title = slice_title(sub.iloc[0], rest)
+                for variable in variables:
+                    tmp = sub[sub["hist_var"]==variable]
+                    if tmp.empty:
+                        continue
+                    for value in values:
+                        pivot = tmp.pivot(index=yaxis, columns=xaxis, values=f"hist_{value}")
+                        pivot = pivot.reindex(index=ticks[yaxis], columns=ticks[xaxis])
+                        plotter.plot_heatmap(pivot, f"{variable} {value}", output_dir,
+                                             f"{name}_{variable}_{value}_{yaxis}_vs_{xaxis}_{title}")
