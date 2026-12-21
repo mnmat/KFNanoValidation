@@ -267,7 +267,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
 
   table_view(plotter, df_res, ["layer"], f"{outdir}/ResidualSummary", "Residuals")
   table_view(plotter, df_lan, ["layer"], f"{outdir}/LangausSummary", "Langaus")
-  table_view(plotter, df_unc, ["layer"], f"{outdir}/UncertaintySummary", "Uncertainty")
+  table_view(plotter, df_unc, ["layer"], f"{outdir}/UncertaintySummary", "Uncertainty", references=REFERENCES, logy=LOGY)
 
   create2DMaps(plotter,df_res,["eta"],["layer"],f"{outdir}/ResidualMaps", "Residuals")  
   create2DMaps(plotter,df_lan,["eta"],["layer"],f"{outdir}/LangausMaps", "Langaus")

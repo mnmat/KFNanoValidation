@@ -1,4 +1,5 @@
 import pdb
+import numpy as np
 import ROOT
 
 BINNING = {
@@ -185,15 +186,22 @@ class Uncertainty:
     sigmaX, sigmaY : sqrt(covXX), sqrt(covYY)
     corrXY         : covXY / (sigmaX * sigmaY), between -1 and 1; the tilt of the confidence ellipse.
                      covXY itself can be negative, so it has no square root.
+    ellipseMajor, ellipseMinor : full axis lengths of the confidence ellipse at CONFIDENCE (cm), from the eigenvalues
+    ellipseArea                : its area (cm^2). No orientation: it rotates with phi, an average is meaningless.
     track_sel : list of Selections, condition per KF track: {reco}_<col>[i]
     hit_sel   : list of Selections, condition per hit:      {hits}_<col>
     """
 
-    AXES = {                       # bins, lo, hi, axis title
+    AXES = {                       # bins, lo, hi, axis title[, log: log-spaced bins, lo > 0]
         "sigmaX": (200, 0, 0.5, "#sigma_{x} [cm]"),
         "sigmaY": (200, 0, 0.5, "#sigma_{y} [cm]"),
         "corrXY": (100, -1, 1, "corr(x, y)"),
+        # log bins: the values span 2-4 orders of magnitude, MedianIQR needs fine bins at the median and no overflow
+        "ellipseMajor": (300, 0.005, 5, "major axis [cm]", True),
+        "ellipseMinor": (300, 0.005, 5, "minor axis [cm]", True),
+        "ellipseArea":  (300, 1e-5, 10, "area [cm^{2}]", True),
     }
+    CONFIDENCE = 5.991             # chi2 quantile for 95% with 2 degrees of freedom (as in the thesis)
 
     def __init__(self, track_sel, hit_sel, tag="base", filter_suffix=None):
         self.track_sel = track_sel
@@ -205,9 +213,18 @@ class Uncertainty:
     def make_uncertainties(self, rdf, hits):
         """One entry per KF hit, so the columns stay aligned with layer, dtype, ..."""
         xx, xy, yy = f"{hits}_covXX", f"{hits}_covXY", f"{hits}_covYY"
-        return (rdf.Define(f"{hits}_sigmaX_{self.tag}", f"sqrt({xx})")
-                   .Define(f"{hits}_sigmaY_{self.tag}", f"sqrt({yy})")
-                   .Define(f"{hits}_corrXY_{self.tag}", f"{xy} / sqrt({xx} * {yy})"))
+        t, k = self.tag, self.CONFIDENCE
+        half_trace = f"(({xx} + {yy}) / 2)"
+        root = f"sqrt(pow(({xx} - {yy}) / 2, 2) + pow({xy}, 2))"
+        return (rdf.Define(f"{hits}_sigmaX_{t}", f"sqrt({xx})")
+                   .Define(f"{hits}_sigmaY_{t}", f"sqrt({yy})")
+                   .Define(f"{hits}_corrXY_{t}", f"{xy} / sqrt({xx} * {yy})")
+                   # eigenvalues of the 2x2 covariance; clipped at 0 against rounding
+                   .Define(f"{hits}_eigMax_{t}", f"{half_trace} + {root}")
+                   .Define(f"{hits}_eigMin_{t}", f"Where({half_trace} - {root} > 0, {half_trace} - {root}, 0)")
+                   .Define(f"{hits}_ellipseMajor_{t}", f"2 * sqrt({k} * {hits}_eigMax_{t})")
+                   .Define(f"{hits}_ellipseMinor_{t}", f"2 * sqrt({k} * {hits}_eigMin_{t})")
+                   .Define(f"{hits}_ellipseArea_{t}", f"M_PI * {k} * sqrt({hits}_eigMax_{t} * {hits}_eigMin_{t})"))
 
     def define(self, rdf, recHitLinks):
         hits = recHitLinks.children.head
@@ -236,11 +253,14 @@ class Uncertainty:
         t, d = self.tag, {}
         for identifier, sel in self.names[recHitLinks.children.head].items():
             d[identifier] = {}
-            for var, (bins, lo, hi, title) in self.AXES.items():
+            for var, (bins, lo, hi, title, *log) in self.AXES.items():
                 col = f"{sel}_{var}_{t}"
-                d[identifier][f"hist_{var}"] = rdf.Histo2D(
-                    (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi),
-                    f"{sel}_layer_{t}", col)
+                if log and log[0]:
+                    edges = np.geomspace(lo, hi, bins + 1)
+                    model = ROOT.RDF.TH2DModel(col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, edges)
+                else:
+                    model = (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi)
+                d[identifier][f"hist_{var}"] = rdf.Histo2D(model, f"{sel}_layer_{t}", col)
         return d
 
 

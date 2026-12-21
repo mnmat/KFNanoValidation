@@ -124,9 +124,16 @@ class Plotter():
         fig.tight_layout()
         self.save(fig, output_dir, name)
 
-    def points(self, x, y, yerr,xerr, output_dir, name, xlabel="", ylabel=""):
+    def points(self, x, y, yerr,xerr, output_dir, name, xlabel="", ylabel="", hlines=(), logy=False):
+        """hlines: [(value, label)] reference lines"""
         fig, ax = plt.subplots(figsize=(7, 5))
         ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="o", ms=3, color="tab:blue", capsize=0)
+        for value, label in hlines:
+            ax.axhline(value, color="grey", linestyle="--", label=label)
+        if hlines:
+            ax.legend()
+        if logy:
+            ax.set_yscale("log")
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
         ax.grid(True, alpha=0.3)

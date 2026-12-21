@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 
 from Plotting.fitting import *
@@ -39,7 +40,32 @@ AXIS_UNITS = {
     "resY":"[cm]",
     "sigmaX":"[cm]",
     "sigmaY":"[cm]",
+    "ellipseMajor":"[cm]",
+    "ellipseMinor":"[cm]",
+    "ellipseArea":"[cm$^2$]",
 }
+
+# Confidence ellipses: reference = the same ellipse for a uniformly hit hexagonal cell of area A
+# (cov_hex in the thesis ConfidenceEllipses/confidence_ellipse.py). Silicon only; dtype -> cell area [cm^2].
+CELL_AREA = {0: 0.51, 1: 1.18, 2: 1.18}     # Si120 high density, Si200/Si300 low density
+
+def uniform_cell_variance(area):
+    """Variance per coordinate of a uniform distribution over a regular hexagon of the given area."""
+    a = np.sqrt(2 * area / (3 * np.sqrt(3)))  # side length
+    return a**4 * 5 * np.sqrt(3) / (16 * area)
+
+def ellipse_reference(variable, row, confidence=5.991):
+    """[(value, label)] for the summary plot of one ellipse variable; empty without a silicon dtype in row."""
+    area = CELL_AREA.get(row.get("dtype"))
+    if area is None:
+        return []
+    var = uniform_cell_variance(area)
+    value = np.pi * confidence * var if variable == "ellipseArea" else 2 * np.sqrt(confidence * var)
+    return [(value, f"uniform cell, {area} cm$^2$")]
+
+# {(variable, summary column): function(row) -> [(value, label)]}: the cell reference is a central value, not a width
+REFERENCES = {(v, "median"): (lambda row, v=v: ellipse_reference(v, row)) for v in ("ellipseMajor", "ellipseMinor", "ellipseArea")}
+LOGY = {"ellipseMajor", "ellipseMinor", "ellipseArea"}
 
 FITTERS = {
     "pullX": GaussFit(),
@@ -73,8 +99,10 @@ def plot_slices(plotter, results, output_dir, min_entries=MIN_ENTRIES):
                 plotter.hist1d(h, output_dir, f"{var}_layer{layer}_{label}", FITTERS.get(var),
                                xlabel=xlabel, label=f"layer {layer}\n{legend}")
 
-def table_view(plotter, df, xaxes, output_dir, name):
-    """One points plot per hist_ column, per variable, vs each x axis, for every combination of the other axes."""
+def table_view(plotter, df, xaxes, output_dir, name, references=None, logy=()):
+    """One points plot per hist_ column, per variable, vs each x axis, for every combination of the other axes.
+    references: {(variable, column): function(row) -> [(value, label)]}, horizontal lines, e.g. {("ellipseArea", "median"): ...}
+    logy: variables drawn with a log y axis"""
     if df.empty:   # e.g. no slice passed the minimum entries
         print(f"WARNING: summary table for {name} is empty, no plots")
         return
@@ -102,10 +130,14 @@ def table_view(plotter, df, xaxes, output_dir, name):
                 else:                          # value axis or layer: the column itself
                     tmp = tmp.sort_values(xaxis)
                     xval, xerr = tmp[xaxis], None
+                var = variable.removeprefix("hist_")     # hist_var holds the book key, e.g. hist_ellipseArea
                 for yaxis in yaxes:
+                    reference = (references or {}).get((var, yaxis))
+                    hlines = reference(tmp.iloc[0]) if reference else []
                     plotter.points(xval, tmp[f"hist_{yaxis}"], tmp[f"hist_{yaxis}_err"],xerr,
                                    output_dir, f"{name}_{variable}_{yaxis}_vs_{xaxis}_{title}",
-                                   xlabel=xaxis, ylabel=f"{variable} {yaxis}")
+                                   xlabel=xaxis, ylabel=f"{var} {yaxis} {AXIS_UNITS.get(var, '')}".strip(),
+                                   hlines=hlines, logy=var in logy)
 
 def create2DMaps(plotter, df, yaxes, xaxes, output_dir, name):
     """One heatmap per hist_ column, per variable, for each y axis vs x axis, for every combination of the other axes.
