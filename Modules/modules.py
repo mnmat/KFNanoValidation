@@ -6,7 +6,7 @@ BINNING = {
     "eta":    (30, -3.0, 3.0),
     "pt":     (50,  0.0, 100.0),
     "energy": (50,  0.0, 600.0),
-    "layer": (47, 1, 47),
+    "layer": (47, 0.5, 47.5),   # one bin per layer, centred on the integer
 }
 
 def get_axis(key):
@@ -78,15 +78,20 @@ class Efficiency:
         }}
 
 
-def eta_str(eta):
-    return f"{str(eta).split('.')[0]}{str(eta).split('.')[1]}"
-
-
 class HitEfficiency:
+    """Hit efficiency (sim2reco) and hit fake rate (reco2sim) vs layer, one pass/total pair per track selection.
 
-    def __init__(self, conditions, labels, tag="base", filter_suffix=None):
-        self.labels = labels
-        self.conditions = conditions
+    selections : {"sim2reco": [Selection], "reco2sim": [Selection]}; the condition is evaluated per object in the
+                 loop over the link's parents, index i: truth particles in sim2reco ({sim}_<col>[i]),
+                 KF tracks in reco2sim ({reco}_<col>[i]). Both lists should use the same axes, so the summary
+                 tables of the two directions have the same columns.
+    sim2reco : total = truth hits with a rechit (hasRecHit), pass = those found in the matched KF track
+    reco2sim : total = KF hits (filtered: {hits}_{filter_suffix}), pass = fakes (not found in the matched truth particle)
+    Result key: ((("assoc", <association>),),) + selection identifier, so both directions fit in one dict.
+    """
+
+    def __init__(self, tag="base", selections = None, filter_suffix=None):
+        self.selections = selections
         self.names = {}
         self.tag = tag
         self.filter_suffix = filter_suffix  # reco2sim: rejected reco hits ({hits}_{suffix} == 0) leave the denominator
@@ -122,47 +127,43 @@ class HitEfficiency:
         return rdf.Define(column_name, loop)
 
     def define(self, rdf, hit_association, key="layer"):
-        link     = self._link(hit_association)
-        hits     = f"{link.children.head}_{key}"
-        pass_hit = f"{link.head}_matched_flag_{self.tag}"
-        if hit_association.assoc.direction == "sim2reco":
-            mask_double_counting = f"{link.head}_matched_flag_no_double_counting_{self.tag}"
-        obj      = link.parent.head
-        good     = f" && {link.children.head}_{self.filter_suffix}" if self.filter_suffix else ""
+        assoc     = hit_association.assoc
+        direction = assoc.direction
+        link      = self._link(hit_association)
+        hit_coll  = link.children.head
+        hits      = f"{hit_coll}_{key}"
+        pass_hit  = f"{link.head}_matched_flag_{self.tag}"
+        good      = f" && {hit_coll}_{self.filter_suffix}" if self.filter_suffix else ""
 
-        names = []
-        for condition, label in zip(self.conditions, self.labels):
-            mask_name = f"{hit_association.assoc.head}_{label}_hit_mask"
-            names.append(mask_name)
-            rdf = self.mask_hits(rdf, link, condition.format(obj=obj), mask_name, key)
-            if hit_association.assoc.direction == "reco2sim":
+        names = {}
+        for sel in self.selections[direction]:
+            mask_name = f"{assoc.head}{sel.label}_hit_mask"
+            rdf = self.mask_hits(rdf, link, sel.condition.format(sim=assoc.sim.head, reco=assoc.reco.head), mask_name, key)
+            if direction == "reco2sim":
                 rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name}{good}]")
-                      .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name}{good} && {pass_hit}]"))
-            if hit_association.assoc.direction == "sim2reco":
-                rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name} && {link.children.head}_hasRecHit == true]") # Discount SimHits that aren't RecHits
-                      .Define(f"{mask_name}_total_no_double_counting_{self.tag}", f"{hits}[{mask_name} && {mask_double_counting}==1 && {link.children.head}_hasRecHit == true]")
-                      .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name} && {pass_hit}]"))
-        self.names[hit_association.assoc.head] = names
-        return rdf
-    
-    def book(self,rdf, hit_association,key="layer"):
-        bins, lo, hi = get_axis(key)
-        names = self.names[hit_association.assoc.head]
-        d = {}
-        for name in names:
-            if hit_association.assoc.direction == "sim2reco":
-                d[f"{name}_{self.tag}"] = {
-                "pass":  rdf.Histo1D((f"{name}_pass_{self.tag}",  f"{name}_pass_{self.tag}", bins, lo, hi), f"{name}_pass_{self.tag}"),
-                "total": rdf.Histo1D((f"{name}_total_{self.tag}", f"{name}_total_{self.tag}", bins, lo, hi), f"{name}_total_{self.tag}"),
-                "total_no_double_counting": rdf.Histo1D((f"{name}_total_no_double_counting_{self.tag}", f"{name}_total_no_double_counting_{self.tag}", bins, lo, hi), f"{name}_total_no_double_counting_{self.tag}"),
-                }
+                          .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name}{good} && {pass_hit}]"))
             else:
-                d[f"{name}_{self.tag}"] = {
-                "pass":  rdf.Histo1D((f"{name}_pass_{self.tag}",  f"{name}_pass_{self.tag}", bins, lo, hi), f"{name}_pass_{self.tag}"),
-                "total": rdf.Histo1D((f"{name}_total_{self.tag}", f"{name}_total_{self.tag}", bins, lo, hi), f"{name}_total_{self.tag}"),
-                }
-        return d
+                # only truth hits with a rechit count: a cell without a rechit cannot be found (a different statistic)
+                rechit = f"{hit_coll}_hasRecHit == true"
+                no_double = f"{link.head}_matched_flag_no_double_counting_{self.tag} == 1"
+                rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name} && {rechit}]")
+                          .Define(f"{mask_name}_total_no_double_counting_{self.tag}", f"{hits}[{mask_name} && {no_double} && {rechit}]")
+                          .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name} && {rechit} && {pass_hit}]"))
+            assoc_axis = (("assoc", assoc.head),)            # like an axis: a tuple of (name, value) pairs
+            names[(assoc_axis,) + sel.identifier()] = mask_name
+        self.names[assoc.head] = names
+        return rdf
 
+    def book(self, rdf, hit_association, key="layer"):
+        bins, lo, hi = get_axis(key)
+        columns = ["pass", "total"]
+        if hit_association.assoc.direction == "sim2reco":
+            columns.append("total_no_double_counting")
+        d = {}
+        for identifier, name in self.names[hit_association.assoc.head].items():
+            d[identifier] = {c: rdf.Histo1D((f"{name}_{c}_{self.tag}", f"{name}_{c}_{self.tag}", bins, lo, hi), f"{name}_{c}_{self.tag}")
+                             for c in columns}
+        return d
 
 
 def mask_track_hits(rdf, link, condition, column_name):

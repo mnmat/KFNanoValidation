@@ -43,29 +43,6 @@ OBJECT_CUTS = {}
 HIT_CUTS = {}
 MIN_ENTRIES_LANGAUS = 50  # skip Langaus fits/plots below this (many layer/dtype slices are empty by geometry)
 
-def get_hiteff_conditions_and_labels(etas,pts):
-  conds = []
-  labels = []
-  for i in range(len(etas)-1):
-      eta_min = etas[i]
-      eta_max = etas[i+1]
-      for j in range(len(pts)-1):
-          pt_min = pts[j]
-          pt_max = pts[j+1]
-          
-          label = f"eta_{eta_str(eta_min)}_{eta_str(eta_max)}_pt_{pt_min}_{pt_max}"
-
-          conditions = [f"abs(TruthParticle_eta[i]) >= {eta_min}", f"abs(TruthParticle_eta[i]) < {eta_max}",
-                            f"TruthParticle_pt[i] >= {pt_min}", f"TruthParticle_pt[i] < {pt_max}"]
-          # conditions = ["true", "true"]
-
-          cond_expr = " && ".join(f"({c})" for c in conditions)
-          
-          conds.append(cond_expr)
-          labels.append(label)
-  return conds, labels
-
-
 def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", outdir="./Output"):
   """Run the full validation on {path}/step3_nano_*.root, write plots to outdir.
   Returns the residual summary table (used by tests/test_golden.py)."""
@@ -91,6 +68,11 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   axes = [eta_axis, pt_axis]
   track_sel = make_selections(axes)
   track_sel_reco = make_selections([eta_axis_reco, pt_axis_reco])
+
+  # same binning from the truth particle itself, for loops over the truth particles (index i)
+  eta_axis_sim = RangeAxis("eta","abs({sim}_eta[i])", ETAS)
+  pt_axis_sim = RangeAxis("pt","{sim}_pt[i]",PTS)
+  track_sel_sim = make_selections([eta_axis_sim, pt_axis_sim])
 
   # Setup Objects
 
@@ -184,8 +166,8 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
 
 
   ## Hit Efficiency
-  conds, labels = get_hiteff_conditions_and_labels(ETAS,PTS) # TODO: generalize and move
-  module = HitEfficiency(conds,labels,filter_suffix=reco_filter.suffix)
+  # each direction binned by the object its loop runs over: truth particles (sim2reco), KF tracks (reco2sim)
+  module = HitEfficiency(selections={"sim2reco": track_sel_sim, "reco2sim": track_sel_reco}, filter_suffix=reco_filter.suffix)
   book_hit_eff = []
   for hit_association in hit_associations:
     rdf = module.define(rdf,hit_association)
@@ -251,14 +233,14 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   create_dirs(outdir_,True)
   for key in result_hit_eff.keys():
     histos = result_hit_eff[key]
-    plotter.efficiency(histos["pass"],histos["total"],outdir_,key)
+    plotter.efficiency(histos["pass"],histos["total"],outdir_,identifier_label(key))
 
   outdir_ = f"{outdir}/HitEfficiencyNoDouble"
   create_dirs(outdir_,True)
   for key in result_hit_eff.keys():
     histos = result_hit_eff[key]
     if "total_no_double_counting" in histos.keys():
-      plotter.efficiency(histos["pass"],histos["total_no_double_counting"],outdir_,key)
+      plotter.efficiency(histos["pass"],histos["total_no_double_counting"],outdir_,identifier_label(key))
 
 
   plot_slices(plotter,result_langaus,f"{outdir}/Langaus",min_entries=MIN_ENTRIES_LANGAUS)

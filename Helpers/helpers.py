@@ -86,11 +86,15 @@ def slice_title(row, rest):
             parts.append(f"{a} {row[a]}")
     return ", ".join(parts)
 
+def identifier_label(identifier):
+    """File-name label from an identifier (one tuple of (name, value) pairs per axis), e.g. 'assoc_Truth2HGCTrack_eta_bin_2_eta_lo_1.9_...'."""
+    return "_".join(f"{k}_{v}" for axis in identifier for k, v in axis)
+
 def plot_slices(plotter, results, output_dir, min_entries=MIN_ENTRIES):
     """One 1D plot per selection, variable and layer. Variables without an entry in FITTERS are drawn without a fit."""
     for identifier, hists in results.items():
         coords = dict(pair for axis in identifier for pair in axis)   # identifier: one tuple of (name, value) pairs per axis
-        label = "_".join(f"{k}_{v}" for k, v in coords.items())
+        label = identifier_label(identifier)
         legend = slice_title(coords, [k for k in coords if not k.endswith(DESCRIPTIVE)])   # e.g. "2.5 <= eta < 2.7, 20 <= pt < 50, Si300"
         for hname, h2 in hists.items():
             var = hname.removeprefix("hist_")
