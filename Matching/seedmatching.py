@@ -1,13 +1,18 @@
 class SeedMatching():
-  def __init__(self, tag = "base"):
+  def __init__(self, tag = "base", filter_suffix=None):
     self.tag = tag
+    self.filter_suffix = filter_suffix  # sim2reco: ignore seeded objects with {obj}_{suffix} == 0
 
   def define(self, rdf, sa):
       src  = sa.seedAssoc.match.head      # e.g. GeneralTrack2Truth_match -> _idx, _quality, _flag
       link = sa.seedLink
       out  = sa.head
       tag = self.tag
-      
+
+      skip = ""
+      if self.filter_suffix and sa.direction == "sim2reco":
+          skip = f"if (!{link.obj.head}_{self.filter_suffix}[k]) continue;"
+
       if sa.direction == "reco2sim":
           # HGCTrack -> seed -> truth. Convention: flag 1 = fake (as in your MatchingStrategy)
           loop = f"""
@@ -38,9 +43,10 @@ class SeedMatching():
           const auto& sFlag   = {src}_flag_{tag};
           const std::size_t nseed = {link.seed.count};
 
-          // Invert the mapping: seed -> HGCTrack (first one wins if several share a seed)
+          // Invert the mapping: seed -> HGCTrack (first good one wins if several share a seed)
           ROOT::VecOps::RVec<int> seed2obj(nseed, -1);
           for (std::size_t k = 0; k < seedIdx.size(); ++k) {{
+              {skip}
               const int s = seedIdx[k];
               if (s >= 0 && static_cast<std::size_t>(s) < nseed && seed2obj[s] < 0) seed2obj[s] = k;
           }}

@@ -9,10 +9,11 @@ THRESHOLD = {
 class MatchingStrategy(ABC):
     name = "base"
     
-    def __init__(self,tag = "base", threshold = THRESHOLD, denom=None):
+    def __init__(self,tag = "base", threshold = THRESHOLD, denom=None, filter_suffix=None):
         self.threshold = threshold
         self.denom = denom          # source raw-energy branch, only needed by some strategies
         self.tag = tag
+        self.filter_suffix = filter_suffix  # sim2reco: skip reco candidates with {reco}_{suffix} == 0
 
     @abstractmethod
     def quality_expr(self) -> str: ...
@@ -47,7 +48,9 @@ class MatchingStrategy(ABC):
             branches = branches
         )
         
-        f"{a.head}_{self.name}"          # strategy in the name -> no clashes
+        skip = ""
+        if self.filter_suffix and a.direction == "sim2reco":
+            skip = f"if (!{a.reco.head}_{self.filter_suffix}[lidx[l]]) continue;"
         denom_decl = (f"const auto& edenom = {self.denom};" if self.denom
                       else "const ROOT::VecOps::RVec<float> edenom;")
 
@@ -70,6 +73,7 @@ class MatchingStrategy(ABC):
             const float denom = (i < (int)edenom.size()) ? edenom[i] : 0.f;
             for (int j = 0; j < c; ++j) {{
                 const int   l      = offset + j;
+                {skip}
                 const float score  = lscore[l];
                 const float shared = lshare[l];
                 const float q      = {self.quality_expr()};

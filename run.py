@@ -35,8 +35,10 @@ ETAS = [1.5,1.7,1.9,2.1,2.3,2.5,2.7,2.9,3.0,3.1]
 PTS = [1,3,5,10,15,20,50,100]
 LAYERS = np.linspace(1,47,47).astype(int)
 DTYPES = [0,1,2,3]
-# Filter on the KF tracks and their hits, for Langaus, Residuals and Uncertainty; empty = keep everything.
-# e.g. OBJECT_CUTS = {"nhits": "{obj}_nRecHits > 40"} (HGCTrack_nhits is 0 in the current samples), HIT_CUTS = {"distance": "hypot({hits}_tsosX - {hits}_x, {hits}_tsosY - {hits}_y) < 0.3"}
+# Filter per collection; rejected seeds, tracks and hits count as never reconstructed. Empty = keep everything.
+# A KF track is good only if its seed is, a hit only if its track is.
+# e.g. OBJECT_CUTS = {"GeneralTrack": {"pt": "{obj}_pt < 2"}, "HGCTrack": {"nhits": "{obj}_nRecHits > 40"}} (HGCTrack_nhits is 0 in the current samples)
+#      HIT_CUTS = {"HGCTrackRecHits": {"distance": "hypot({hits}_tsosX - {hits}_x, {hits}_tsosY - {hits}_y) < 0.3"}}
 OBJECT_CUTS = {}
 HIT_CUTS = {}
 MIN_ENTRIES_LANGAUS = 50  # skip Langaus fits/plots below this (many layer/dtype slices are empty by geometry)
@@ -117,22 +119,32 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   seed_links        = build_seed_links(reco_dict, seed_dict)
   seed_associations = build_seed_associations(seed_assocs, seed_links)
 
+  # Filter: before the matching, so rejected objects cannot be matched. Order: seeds -> seeded objects -> hits
+
+  reco_filter = Filter(OBJECT_CUTS, HIT_CUTS)
+  for seed in seed_dict.values():
+    rdf = reco_filter.cut_objects(rdf, seed)
+  for seed_link in seed_links.values():
+    rdf = reco_filter.cut_objects(rdf, seed_link.obj, seed_link=seed_link)
+  for link in recohitLinks.values():
+    rdf = reco_filter.cut_hits(rdf, link)
+
   # Connections
 
   ## Matching Truth <-> Reco
-  matching = ScoreStrategy()
+  matching = ScoreStrategy(filter_suffix=reco_filter.suffix)
   for association in associations:
     rdf = matching.define(rdf,association)
   for association in seed_assocs:
     rdf = matching.define(rdf, association)
 
   ## Linking Collections
-  hit_matching = RecHitMatching()
+  hit_matching = RecHitMatching(filter_suffix=reco_filter.suffix)
   for hit_association in hit_associations:
     rdf = hit_matching.define(rdf, hit_association)
 
   ## Seed Matching
-  seed_matching = SeedMatching()
+  seed_matching = SeedMatching(filter_suffix=reco_filter.suffix)
   for sa in seed_associations:
       rdf = seed_matching.define(rdf, sa)
 
@@ -142,17 +154,10 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
     for pcalohit_association in pcalohit_associations:
       rdf = pcalohit_matching.define(rdf,pcalohit_association)
 
-  # Filter
-
-  reco_filter = Filter(OBJECT_CUTS, HIT_CUTS)
-  for link in recohitLinks.values():
-    rdf = reco_filter.cut_objects(rdf, link.parent)
-    rdf = reco_filter.cut_hits(rdf, link)
-
   # Modules
 
   ## Track Efficiency
-  eff = Efficiency()
+  eff = Efficiency(filter_suffix=reco_filter.suffix)
   book_eff = []
   for key in ["eta","energy","pt"]:
     rdf = eff.define(rdf,associations[0],key,associations[0].match.branches[-1])
@@ -180,7 +185,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
 
   ## Hit Efficiency
   conds, labels = get_hiteff_conditions_and_labels(ETAS,PTS) # TODO: generalize and move
-  module = HitEfficiency(conds,labels)
+  module = HitEfficiency(conds,labels,filter_suffix=reco_filter.suffix)
   book_hit_eff = []
   for hit_association in hit_associations:
     rdf = module.define(rdf,hit_association)

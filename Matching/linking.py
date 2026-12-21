@@ -1,8 +1,9 @@
 
 class RecHitMatching():
 
-  def __init__(self, tag = "base"):
+  def __init__(self, tag = "base", filter_suffix=None):
     self.tag = tag 
+    self.filter_suffix = filter_suffix  # sim2reco: ignore KF hits with {hits}_{suffix} == 0
 
   def evaluate(direction):
       if direction == "sim2reco":
@@ -33,6 +34,9 @@ class RecHitMatching():
     detid = hit_assoc.obj_identifier
     matchDetid = hit_assoc.match_identifier
 
+    skip = ""
+    if self.filter_suffix and direction == "sim2reco":
+        skip = f"if (!{hit_assoc.recoLink.children.head}_{self.filter_suffix}[k]) continue;"
 
     loop = f"""
       const auto& nobj       = {nobj};
@@ -50,19 +54,23 @@ class RecHitMatching():
       for (std::size_t i = 0; i < static_cast<std::size_t>(nobj); ++i) {{
           if (flag[i] != {1 if direction == "sim2reco" else 0}) continue;                        // if track not associated, stays 0 (sim2reco), if track is fake, stays 1 (reco2sim)
 
-          // 1) Get the detids of the best-matched reco track
+          // 1) Get the detids of the best match's hits
           const std::size_t m  = bestMatch[i];
           const std::size_t mo = match_offset[m];
           const std::size_t mn = match_count[m];
-          std::vector<std::decay_t<decltype(match_identifier[0])>> reco_ids(
-              match_identifier.begin() + mo, match_identifier.begin() + mo + mn);
-          std::sort(reco_ids.begin(), reco_ids.end());
+          std::vector<std::decay_t<decltype(match_identifier[0])>> match_ids;
+          match_ids.reserve(mn);
+          for (std::size_t k = mo; k < mo + mn; ++k) {{
+              {skip}
+              match_ids.push_back(match_identifier[k]);
+          }}
+          std::sort(match_ids.begin(), match_ids.end());
 
-          // 2) Flag the truth particle's sim hits whose detid also appears in the reco track
+          // 2) Flag this object's hits whose detid also appears in the match
           const std::size_t o = offset[i];
           const std::size_t n = count[i];
           for (std::size_t j = o; j < o + n; ++j) {{
-              if (std::binary_search(reco_ids.begin(), reco_ids.end(), identifier[j]))
+              if (std::binary_search(match_ids.begin(), match_ids.end(), identifier[j]))
                   out_q[j] = {1 if direction == "sim2reco" else 0}; // if detid found, then sim2reco is 1 (found) and reco2sim is 0 (not fake)
           }}
       }}

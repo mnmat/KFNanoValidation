@@ -19,7 +19,7 @@ class Efficiency:
     """sim2reco -> efficiency (numerator: matched sim objects)
        reco2sim -> fake rate  (numerator: unmatched reco objects)"""
 
-    def __init__(self, tag = "base", selections=None):
+    def __init__(self, tag = "base", selections=None, filter_suffix=None):
         # per-direction selection on the *source* collection; None = no selection
         default = {
             "sim2reco": "{obj}_isSignal == 1 && abs({obj}_pdgId) == 13 && {obj}_isDenominator == 1 && {obj}_isSignalSeed == 1 && {obj}_crossesCaloBoundary == 1 && {obj}_isLevel_caloBoundary && {obj}_nTruthCaloHits>0",
@@ -27,6 +27,7 @@ class Efficiency:
         }
         self.selections = {**default, **(selections or {})}
         self.tag = tag
+        self.filter_suffix = filter_suffix  # reco2sim: rejected reco objects ({reco}_{suffix} == 0) leave the denominator
 
     # -- helpers ----------------------------------------------------------- #
     @staticmethod
@@ -51,10 +52,14 @@ class Efficiency:
         # efficiency: pass = matched; fake rate: pass = NOT matched
         passing = f"{flag_col}_{self.tag} > 0" if kind == "eff" else f"{flag_col}_{self.tag} == 1"
 
-        sel = self.selections.get(association.direction)
-        if sel:
+        conditions = []
+        if self.selections.get(association.direction):
+            conditions.append(self.selections[association.direction].format(obj=obj))
+        if self.filter_suffix and kind == "fake":
+            conditions.append(f"{obj}_{self.filter_suffix}")
+        if conditions:
             mask = f"{tag}_sel"
-            rdf = rdf.Define(mask, sel.format(obj=obj))
+            rdf = rdf.Define(mask, " && ".join(f"({c})" for c in conditions))
             total, num = f"{var}[{mask}]", f"{var}[{mask} && ({passing})]"
         else:
             total, num = var, f"{var}[{passing}]"
@@ -78,11 +83,12 @@ def eta_str(eta):
 
 class HitEfficiency:
 
-    def __init__(self, conditions, labels, tag="base"):
+    def __init__(self, conditions, labels, tag="base", filter_suffix=None):
         self.labels = labels
         self.conditions = conditions
         self.names = {}
         self.tag = tag
+        self.filter_suffix = filter_suffix  # reco2sim: rejected reco hits ({hits}_{suffix} == 0) leave the denominator
 
     @staticmethod
     def _link(hit_association):
@@ -121,6 +127,7 @@ class HitEfficiency:
         if hit_association.assoc.direction == "sim2reco":
             mask_double_counting = f"{link.head}_matched_flag_no_double_counting_{self.tag}"
         obj      = link.parent.head
+        good     = f" && {link.children.head}_{self.filter_suffix}" if self.filter_suffix else ""
 
         names = []
         for condition, label in zip(self.conditions, self.labels):
@@ -128,8 +135,8 @@ class HitEfficiency:
             names.append(mask_name)
             rdf = self.mask_hits(rdf, link, condition.format(obj=obj), mask_name, key)
             if hit_association.assoc.direction == "reco2sim":
-                rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name}]")
-                      .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name} && {pass_hit}]"))
+                rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name}{good}]")
+                      .Define(f"{mask_name}_pass_{self.tag}",  f"{hits}[{mask_name}{good} && {pass_hit}]"))
             if hit_association.assoc.direction == "sim2reco":
                 rdf = (rdf.Define(f"{mask_name}_total_{self.tag}", f"{hits}[{mask_name} && {link.children.head}_hasRecHit == true]") # Discount SimHits that aren't RecHits
                       .Define(f"{mask_name}_total_no_double_counting_{self.tag}", f"{hits}[{mask_name} && {mask_double_counting}==1 && {link.children.head}_hasRecHit == true]")
