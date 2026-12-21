@@ -17,6 +17,7 @@ from Modules.modules import *
 from Plotting.plotting import *
 from Plotting.fitting import *
 from Langaus.helpers import *
+from Filters.filters import *
 
 ROOT.gROOT.ProcessLine('gErrorIgnoreLevel = kWarning;')
 
@@ -34,6 +35,10 @@ ETAS = [1.5,1.7,1.9,2.1,2.3,2.5,2.7,2.9,3.0,3.1]
 PTS = [1,3,5,10,15,20,50,100]
 LAYERS = np.linspace(1,47,47).astype(int)
 DTYPES = [0,1,2,3]
+# Filter on the KF tracks and their hits, for Langaus, Residuals and Uncertainty; empty = keep everything.
+# e.g. OBJECT_CUTS = {"nhits": "{obj}_nRecHits > 40"} (HGCTrack_nhits is 0 in the current samples), HIT_CUTS = {"distance": "hypot({hits}_tsosX - {hits}_x, {hits}_tsosY - {hits}_y) < 0.3"}
+OBJECT_CUTS = {}
+HIT_CUTS = {}
 MIN_ENTRIES_LANGAUS = 50  # skip Langaus fits/plots below this (many layer/dtype slices are empty by geometry)
 
 def get_hiteff_conditions_and_labels(etas,pts):
@@ -137,6 +142,13 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
     for pcalohit_association in pcalohit_associations:
       rdf = pcalohit_matching.define(rdf,pcalohit_association)
 
+  # Filter
+
+  reco_filter = Filter(OBJECT_CUTS, HIT_CUTS)
+  for link in recohitLinks.values():
+    rdf = reco_filter.cut_objects(rdf, link.parent)
+    rdf = reco_filter.cut_hits(rdf, link)
+
   # Modules
 
   ## Track Efficiency
@@ -179,7 +191,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
 
   ## Langaus Plots
   # per hit: sensor type; layer is the x axis of the 2D histogram
-  module = Langaus(track_sel_reco, hit_sel)
+  module = Langaus(track_sel_reco, hit_sel, filter_suffix=reco_filter.suffix)
   book_langaus = []
   for key in recohitLinks.keys():
     kfHitLinks = recohitLinks[key]
@@ -189,14 +201,14 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   for book in book_langaus:
     result_langaus.update(book)
 
-  residuals = Residuals(track_sel, hit_sel)  
+  residuals = Residuals(track_sel, hit_sel, filter_suffix=reco_filter.suffix)  
   res_hists = {}
   for pcalohit_association in pcalohit_associations:
       rdf = residuals.define(rdf, pcalohit_association)           # residuals, pulls and cuts
       res_hists.update(residuals.book(rdf, pcalohit_association))
 
   ## Uncertainty
-  module = Uncertainty(track_sel_reco, hit_sel)
+  module = Uncertainty(track_sel_reco, hit_sel, filter_suffix=reco_filter.suffix)
   book_uncertainty = []
   for key in recohitLinks.keys():
     kfHitLinks = recohitLinks[key]

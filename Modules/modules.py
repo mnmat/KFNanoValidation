@@ -188,8 +188,9 @@ class Uncertainty:
         "corrXY": (100, -1, 1, "corr(x, y)"),
     }
 
-    def __init__(self, track_sel, hit_sel, tag="base"):
+    def __init__(self, track_sel, hit_sel, tag="base", filter_suffix=None):
         self.track_sel = track_sel
+        self.filter_suffix = filter_suffix   # e.g. "good": keep only hits with {hits}_good (Filters/filters.py)
         self.hit_sel = hit_sel
         self.names = {}
         self.tag = tag
@@ -215,7 +216,8 @@ class Uncertainty:
             for hit_sel in self.hit_sel:
                 sel = f"{hits}_uncertainty_{track_sel.label}_{hit_sel.label}"
                 mask = f"{sel}_mask_{t}"
-                rdf = rdf.Define(mask, f"{track_mask} && {hits}_covXX > 0 && {hits}_covYY > 0 && ({hit_sel.condition.format(hits=hits)})")
+                good = f" && {hits}_{self.filter_suffix}" if self.filter_suffix else ""
+                rdf = rdf.Define(mask, f"{track_mask} && {hits}_covXX > 0 && {hits}_covYY > 0 && ({hit_sel.condition.format(hits=hits)}){good}")
                 rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
                 for var in self.AXES:
                     rdf = rdf.Define(f"{sel}_{var}_{t}", f"{hits}_{var}_{t}[{mask}]")
@@ -246,8 +248,9 @@ class Langaus:
     # keep 20 bins in 0-3: langaus.cpp sets its fit limits from fixed bin indices
     BINS, LO, HI = 20, 0, 3
 
-    def __init__(self, track_sel, hit_sel, tag="base"):
+    def __init__(self, track_sel, hit_sel, tag="base", filter_suffix=None):
         self.track_sel = track_sel
+        self.filter_suffix = filter_suffix   # e.g. "good": keep only hits with {hits}_good (Filters/filters.py)
         self.hit_sel = hit_sel
         self.names = {}
         self.tag = tag
@@ -267,7 +270,8 @@ class Langaus:
             for hit_sel in self.hit_sel:
                 sel = f"{hits}_langaus_{track_sel.label}_{hit_sel.label}"
                 mask = f"{sel}_mask_{t}"
-                rdf = rdf.Define(mask, f"{track_mask} && ({hit_sel.condition.format(hits=hits)})")
+                good = f" && {hits}_{self.filter_suffix}" if self.filter_suffix else ""
+                rdf = rdf.Define(mask, f"{track_mask} && ({hit_sel.condition.format(hits=hits)}){good}")
                 rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
                 rdf = rdf.Define(f"{sel}_energy_{t}", f"{hits}_e_uncalib[{mask}]")
                 names[track_sel.identifier() + hit_sel.identifier()] = sel
@@ -308,7 +312,8 @@ class Residuals:
         "{sim}_nTruthCaloHits[m] > 0"
     )
 
-    def __init__(self, track_sel, hit_sel, tag="base", scale=0.1, truth=TRUTH):
+    def __init__(self, track_sel, hit_sel, tag="base", scale=0.1, truth=TRUTH, filter_suffix=None):
+        self.filter_suffix = filter_suffix   # e.g. "good": keep only hits with {hits}_good (Filters/filters.py)
         self.track_sel = track_sel
         self.hit_sel = hit_sel
         self.truth = truth
@@ -384,7 +389,8 @@ class Residuals:
                 sel = f"{name}_{tsellabel}_{hsellabel}"
                 
                 mask = f"{sel}_mask_{t}"
-                rdf = rdf.Define(mask, f"{track_mask} && {name}_valid_{t} && ({hselcond.format(hits=hits)})")
+                good = f" && {hits}_{self.filter_suffix}" if self.filter_suffix else ""
+                rdf = rdf.Define(mask, f"{track_mask} && {name}_valid_{t} && ({hselcond.format(hits=hits)}){good}")
                 rdf = rdf.Define(f"{sel}_layer_{t}", f"{hits}_layer[{mask}]")
                 for var in self.AXES:
                     rdf = rdf.Define(f"{sel}_{var}_{t}", f"{name}_{var}_{t}[{mask}]")               
