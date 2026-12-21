@@ -206,7 +206,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   for book in book_langaus:
     result_langaus.update(book)
 
-  residuals = Residuals(track_sel, hit_sel, filter_suffix=reco_filter.suffix)  
+  residuals = Residuals(track_sel, hit_sel)   # no filter: debugging view of the raw KF; position-based hit cuts would bias residuals and pulls
   res_hists = {}
   for pcalohit_association in pcalohit_associations:
       rdf = residuals.define(rdf, pcalohit_association)           # residuals, pulls and cuts
