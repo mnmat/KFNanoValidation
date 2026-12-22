@@ -31,6 +31,32 @@ def write_summary_table(res_hists,stats,selection=None,min_entries=MIN_ENTRIES):
     df = pd.DataFrame(rows)
     return df
 
+def write_efficiency_table(results, ratios, x="layer"):
+    """One row per selection, ratio and bin of x with total > 0, for efficiency modules (book returns {column: TH1}).
+    ratios: {variable: (pass column, total column)}, e.g. {"hitEfficiency": ("pass", "total")};
+            a ratio whose columns a result does not have is skipped (e.g. no-double-counting only in sim2reco).
+    Columns: identifier, x, hist_var, hist_entries (total), hist_efficiency with asymmetric
+    Clopper-Pearson errors hist_efficiency_err_lo / _err_hi."""
+    rows = []
+    for identifier, histos in results.items():
+        coords = dict(pair for axis in identifier for pair in axis)
+        for variable, (num, den) in ratios.items():
+            if num not in histos or den not in histos:
+                continue
+            points = efficiency_points(histos[num], histos[den])
+            if points is None:      # inconsistent histograms, warning already printed
+                continue
+            centres, effs, los, his = points
+            _, total, _ = h1(histos[den].GetPtr() if hasattr(histos[den], "GetPtr") else histos[den])
+            total = total[total > 0]    # same bins efficiency_points keeps
+            for centre, n, eff, lo, hi in zip(centres, total, effs, los, his):
+                row = dict(coords)
+                row.update({x: int(centre) if float(centre).is_integer() else centre,
+                            "hist_var": variable, "hist_entries": int(n),
+                            "hist_efficiency": eff, "hist_efficiency_err_lo": lo, "hist_efficiency_err_hi": hi})
+                rows.append(row)
+    return pd.DataFrame(rows)
+
 
 LAYERS = range(1, 48)
 DESCRIPTIVE = ("_lo", "_hi", "_label")   # describe a bin; never group by them
@@ -138,7 +164,11 @@ def table_view(plotter, df, xaxes, output_dir, name, references=None, logy=()):
                 for yaxis in yaxes:
                     reference = (references or {}).get((var, yaxis))
                     hlines = reference(tmp.iloc[0]) if reference else []
-                    plotter.points(xval, tmp[f"hist_{yaxis}"], tmp[f"hist_{yaxis}_err"],xerr,
+                    if f"hist_{yaxis}_err" in tmp:      # symmetric error, or asymmetric _err_lo/_err_hi (efficiencies)
+                        yerr = tmp[f"hist_{yaxis}_err"]
+                    else:
+                        yerr = [tmp[f"hist_{yaxis}_err_lo"], tmp[f"hist_{yaxis}_err_hi"]]
+                    plotter.points(xval, tmp[f"hist_{yaxis}"], yerr,xerr,
                                    output_dir, f"{name}_{variable}_{yaxis}_vs_{xaxis}_{title}",
                                    xlabel=xaxis, ylabel=f"{var} {yaxis} {AXIS_UNITS.get(var, '')}".strip(),
                                    hlines=hlines, logy=var in logy)

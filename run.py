@@ -168,13 +168,13 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   ## Hit Efficiency
   # each direction binned by the object its loop runs over: truth particles (sim2reco), KF tracks (reco2sim)
   module = HitEfficiency(selections={"sim2reco": track_sel_sim, "reco2sim": track_sel_reco}, filter_suffix=reco_filter.suffix)
-  book_hit_eff = []
+  result_hit_eff = {}
+  hit_eff_by_direction = {"sim2reco": {}, "reco2sim": {}}   # sim2reco: efficiency, reco2sim: fake rate (summary table names)
   for hit_association in hit_associations:
     rdf = module.define(rdf,hit_association)
-    book_hit_eff.append(module.book(rdf,hit_association))
-  result_hit_eff = {}
-  for book in book_hit_eff:
+    book = module.book(rdf,hit_association)
     result_hit_eff.update(book)
+    hit_eff_by_direction[hit_association.assoc.direction].update(book)
 
   ## Langaus Plots
   # per hit: sensor type; layer is the x axis of the 2D histogram
@@ -212,6 +212,11 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   fitter = LangausFit()
   df_lan = write_summary_table(result_langaus,fitter,selection="energy",min_entries=MIN_ENTRIES_LANGAUS)
   df_unc = write_summary_table(result_uncertainty,MedianIQR())   # median: the distributions have a long upper tail
+  df_hiteff = pd.concat([
+      write_efficiency_table(hit_eff_by_direction["sim2reco"], {"hitEfficiency": ("pass", "total"),
+                                                                "hitEfficiencyNoDouble": ("pass", "total_no_double_counting")}),
+      write_efficiency_table(hit_eff_by_direction["reco2sim"], {"hitFakeRate": ("pass", "total")}),
+  ], ignore_index=True)
 
 
   # Plotting
@@ -250,10 +255,12 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   table_view(plotter, df_res, ["layer"], f"{outdir}/ResidualSummary", "Residuals")
   table_view(plotter, df_lan, ["layer"], f"{outdir}/LangausSummary", "Langaus")
   table_view(plotter, df_unc, ["layer"], f"{outdir}/UncertaintySummary", "Uncertainty", references=REFERENCES, logy=LOGY)
+  table_view(plotter, df_hiteff, ["layer"], f"{outdir}/HitEfficiencySummary", "HitEfficiency")
 
   create2DMaps(plotter,df_res,["eta"],["layer"],f"{outdir}/ResidualMaps", "Residuals")  
   create2DMaps(plotter,df_lan,["eta"],["layer"],f"{outdir}/LangausMaps", "Langaus")
-  create2DMaps(plotter,df_unc,["eta"],["layer"],f"{outdir}/UncertaintyMaps", "Uncertainty")  
+  create2DMaps(plotter,df_unc,["eta"],["layer"],f"{outdir}/UncertaintyMaps", "Uncertainty")
+  create2DMaps(plotter,df_hiteff,["eta"],["layer"],f"{outdir}/HitEfficiencyMaps", "HitEfficiency")
 
   return df_res
 
