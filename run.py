@@ -1,10 +1,5 @@
-import numpy as np
 import pandas as pd
-import os
-import uproot
-import awkward as ak
 import ROOT
-import pdb
 
 from DataReader.datareader import *
 from Helpers.axes import *
@@ -33,7 +28,6 @@ PCALO_HITS = ["PCaloHits"]
 
 ETAS = [1.5,1.7,1.9,2.1,2.3,2.5,2.7,2.9,3.0,3.1]
 PTS = [1,3,5,10,15,20,50,100]
-LAYERS = np.linspace(1,47,47).astype(int)
 DTYPES = [0,1,2,3]
 # Filter per collection; rejected seeds, tracks and hits count as never reconstructed. Empty = keep everything.
 # A KF track is good only if its seed is, a hit only if its track is.

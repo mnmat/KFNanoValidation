@@ -5,12 +5,6 @@ class RecHitMatching():
     self.tag = tag 
     self.filter_suffix = filter_suffix  # sim2reco: ignore KF hits with {hits}_{suffix} == 0
 
-  def evaluate(direction):
-      if direction == "sim2reco":
-          return 1 # looks tracks labelled as true
-      if direction == "reco2sim":
-          return 0 # looks for truth labelled as not fake
-
   def match_hits(self,rdf,direction,hit_assoc,flag):
     if direction == "sim2reco":
         offset = hit_assoc.simLink.offset

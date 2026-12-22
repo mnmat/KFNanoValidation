@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-from DataReader.datareader import Collection, Association
 
 THRESHOLD = {
     "ScoreStrategy": {"sim2reco": 0.5, "reco2sim": 0.6}
@@ -32,22 +31,9 @@ class MatchingStrategy(ABC):
 
     def define(self, rdf, a):    
         out_name = f"{a.match.head}"
-        
-        if a.direction == "sim2reco":
-            branches = a.sim.branches
-        elif a.direction == "reco2sim":
-            branches = a.reco.branches
 
         threshold = self.threshold[self.name][a.direction]
-            
-            
-        branches = branches + [f"{out_name}_idx",f"{out_name}_quality",f"{out_name}_flag"]
-        out = Collection(
-            head = f"{a.head}_match",
-            count = a.count,
-            branches = branches
-        )
-        
+
         skip = ""
         if self.filter_suffix and a.direction == "sim2reco":
             skip = f"if (!{a.reco.head}_{self.filter_suffix}[lidx[l]]) continue;"

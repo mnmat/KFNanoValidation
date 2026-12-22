@@ -15,8 +15,7 @@ def write_summary_table(res_hists,stats,selection=None,min_entries=MIN_ENTRIES):
         for var in histograms.keys():
             out = slices(histograms[var], min_entries=min_entries)
             for layer in out.keys():
-                edges, counts, errors = h1(out[layer])
-                if not identifier: continue
+                _, counts, _ = h1(out[layer])
                 if selection is None or selection in var:      # None: every variable
                     parameters = stats.get_stats(out[layer])
                     row = {}

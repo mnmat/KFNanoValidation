@@ -1,4 +1,3 @@
-import pdb
 import numpy as np
 import ROOT
 
@@ -232,8 +231,6 @@ class Uncertainty:
         t = self.tag
         rdf = self.make_uncertainties(rdf, hits)
 
-        # TODO: Filter Objects (potential fake tracks)
-
         names = {}
         for track_sel in self.track_sel:
             track_mask = f"{hits}_uncertainty_{track_sel.label}_trackMask_{t}"
@@ -290,10 +287,6 @@ class Langaus:
         hits = recHitLinks.children.head
         t = self.tag
         names = {}
-
-        # TODO: Filter Objects (potential fake tracks)
-
-        # TODO: Filter Hits (distance cuts, neighborhood energy cuts)
 
         for track_sel in self.track_sel:
             track_mask = f"{hits}_langaus_{track_sel.label}_trackMask_{t}"
