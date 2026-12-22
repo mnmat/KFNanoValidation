@@ -92,6 +92,13 @@ def ellipse_reference(variable, row, confidence=5.991):
 REFERENCES = {(v, "median"): (lambda row, v=v: ellipse_reference(v, row)) for v in ("ellipseMajor", "ellipseMinor", "ellipseArea")}
 LOGY = {"ellipseMajor", "ellipseMinor", "ellipseArea"}
 
+# y label of a summary plot, where "{variable} {column}" would be redundant or too long
+YLABELS = {
+    ("hitEfficiency", "efficiency"):         "Hit efficiency",
+    ("hitEfficiencyNoDouble", "efficiency"): "Hit efficiency\n(no double counting)",
+    ("hitFakeRate", "efficiency"):           "Hit fake rate",
+}
+
 FITTERS = {
     "pullX": GaussFit(),
     "pullY": GaussFit(),
@@ -169,7 +176,7 @@ def table_view(plotter, df, xaxes, output_dir, name, references=None, logy=()):
                         yerr = [tmp[f"hist_{yaxis}_err_lo"], tmp[f"hist_{yaxis}_err_hi"]]
                     plotter.points(xval, tmp[f"hist_{yaxis}"], yerr,xerr,
                                    output_dir, f"{name}_{variable}_{yaxis}_vs_{xaxis}_{title}",
-                                   xlabel=xaxis, ylabel=f"{var} {yaxis} {AXIS_UNITS.get(var, '')}".strip(),
+                                   xlabel=xaxis, ylabel=YLABELS.get((var, yaxis), f"{var} {yaxis} {AXIS_UNITS.get(var, '')}".strip()),
                                    hlines=hlines, logy=var in logy)
 
 def create2DMaps(plotter, df, yaxes, xaxes, output_dir, name):

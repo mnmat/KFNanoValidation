@@ -8,6 +8,14 @@ BINNING = {
     "layer": (47, 0.5, 47.5),   # one bin per layer, centred on the integer
 }
 
+# x-axis titles of the efficiency histograms (matplotlib mathtext); Plotter.efficiency reads them from the histogram
+AXIS_LABELS = {
+    "eta":    r"$\eta$",
+    "pt":     r"$p_{T}$ [GeV]",
+    "energy": "energy [GeV]",
+    "layer":  "layer",
+}
+
 def get_axis(key):
     try:
         return BINNING[key]
@@ -70,7 +78,8 @@ class Efficiency:
     def book(self, rdf, association, key):
         bins, lo, hi = get_axis(key)
         tag = self._tag(association, key)
-        title = f"{tag};{key};entries"
+        kind, _ = self._source(association)
+        title = f"{tag};{AXIS_LABELS.get(key, key)};{'Efficiency' if kind == 'eff' else 'Fake rate'}"
         return {f"{tag}_{self.tag}": {
             "pass":  rdf.Histo1D((f"{tag}_pass_{self.tag}",  title, bins, lo, hi), f"{tag}_pass_{self.tag}"),
             "total": rdf.Histo1D((f"{tag}_total_{self.tag}", title, bins, lo, hi), f"{tag}_total_{self.tag}"),
@@ -155,12 +164,14 @@ class HitEfficiency:
 
     def book(self, rdf, hit_association, key="layer"):
         bins, lo, hi = get_axis(key)
+        ylabel = "Hit efficiency" if hit_association.assoc.direction == "sim2reco" else "Hit fake rate"
         columns = ["pass", "total"]
         if hit_association.assoc.direction == "sim2reco":
             columns.append("total_no_double_counting")
         d = {}
         for identifier, name in self.names[hit_association.assoc.head].items():
-            d[identifier] = {c: rdf.Histo1D((f"{name}_{c}_{self.tag}", f"{name}_{c}_{self.tag}", bins, lo, hi), f"{name}_{c}_{self.tag}")
+            d[identifier] = {c: rdf.Histo1D((f"{name}_{c}_{self.tag}", f"{name}_{c}_{self.tag};{AXIS_LABELS.get(key, key)};{ylabel}", bins, lo, hi),
+                                            f"{name}_{c}_{self.tag}")
                              for c in columns}
         return d
 

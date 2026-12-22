@@ -87,15 +87,17 @@ class Plotter():
         plt.style.use(hep.style.CMS)
         self.formats = formats
 
-    def efficiency(self, h_pass,h_total, output_dir,name):
+    def efficiency(self, h_pass,h_total, output_dir,name, xlabel=None, ylabel=None):
+        """Axis labels default to the axis titles of h_total (set in the module's book)."""
         points = efficiency_points(h_pass, h_total)
         if points is None or len(points[0]) == 0:   # inconsistent, or no filled bins
             return
         centers, eff, elo, ehi = points
         fig, ax = plt.subplots()
         ax.errorbar(centers, eff, yerr=[elo, ehi], fmt="o", markersize=6, capsize=3)
-#         ax.set_xlabel(xlabel)
-#         ax.set_ylabel(ylabel)
+        h = h_total.GetPtr() if hasattr(h_total, "GetPtr") else h_total
+        ax.set_xlabel(xlabel if xlabel is not None else h.GetXaxis().GetTitle())
+        ax.set_ylabel(ylabel if ylabel is not None else h.GetYaxis().GetTitle())
         ax.set_ylim(-0.05, 1.15)
         ax.axhline(1.0, color="gray", ls="--", lw=1, alpha=0.5)
         ax.grid(True, alpha=0.3)

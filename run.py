@@ -240,7 +240,8 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   for key in result_hit_eff.keys():
     histos = result_hit_eff[key]
     if "total_no_double_counting" in histos.keys():
-      plotter.efficiency(histos["pass"],histos["total_no_double_counting"],outdir_,identifier_label(key))
+      plotter.efficiency(histos["pass"],histos["total_no_double_counting"],outdir_,identifier_label(key),
+                         ylabel="Hit efficiency (no double counting)")
 
 
   plot_slices(plotter,result_langaus,f"{outdir}/Langaus",min_entries=MIN_ENTRIES_LANGAUS)
