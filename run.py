@@ -104,6 +104,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
     rdf = reco_filter.cut_objects(rdf, seed_link.obj, seed_link=seed_link)
   for link in recohitLinks.values():
     rdf = reco_filter.cut_hits(rdf, link)
+  reco_filter.to_json(f"{outdir}/filter.json")   # with the plots: which cuts produced them
 
   # Connections
 
