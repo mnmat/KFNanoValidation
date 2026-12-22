@@ -262,7 +262,7 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   create2DMaps(plotter,df_unc,["eta"],["layer"],f"{outdir}/UncertaintyMaps", "Uncertainty")
   create2DMaps(plotter,df_hiteff,["eta"],["layer"],f"{outdir}/HitEfficiencyMaps", "HitEfficiency")
 
-  return df_res
+  return {"Residuals": df_res, "Langaus": df_lan, "Uncertainty": df_unc, "HitEfficiency": df_hiteff}
 
 if __name__ == '__main__':
   main()

@@ -252,15 +252,16 @@ class Uncertainty:
 
     def book(self, rdf, recHitLinks):
         t, d = self.tag, {}
+        layer = get_axis("layer")
         for identifier, sel in self.names[recHitLinks.children.head].items():
             d[identifier] = {}
             for var, (bins, lo, hi, title, *log) in self.AXES.items():
                 col = f"{sel}_{var}_{t}"
                 if log and log[0]:
                     edges = np.geomspace(lo, hi, bins + 1)
-                    model = ROOT.RDF.TH2DModel(col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, edges)
+                    model = ROOT.RDF.TH2DModel(col, f"{col};layer;{title}", *layer, bins, edges)
                 else:
-                    model = (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi)
+                    model = (col, f"{col};layer;{title}", *layer, bins, lo, hi)
                 d[identifier][f"hist_{var}"] = rdf.Histo2D(model, f"{sel}_layer_{t}", col)
         return d
 
@@ -273,8 +274,10 @@ class Langaus:
     Slice per layer with slices() (Plotting.plotting) before fitting.
     """
 
-    # keep 20 bins in 0-3: langaus.cpp sets its fit limits from fixed bin indices
-    BINS, LO, HI = 20, 0, 3
+    AXES = {                       # bins, lo, hi, axis title
+        # keep 20 bins in 0-3: langaus.cpp sets its fit limits from fixed bin indices
+        "energy": (20, 0, 3, "Energy [MIP]"),
+    }
 
     def __init__(self, track_sel, hit_sel, tag="base", filter_suffix=None):
         self.track_sel = track_sel
@@ -308,11 +311,14 @@ class Langaus:
 
     def book(self, rdf, recHitLinks):
         t, d = self.tag, {}
+        layer = get_axis("layer")
         for identifier, sel in self.names[recHitLinks.children.head].items():
-            col = f"{sel}_energy_{t}"
-            d[identifier] = {"hist_energy": rdf.Histo2D(
-                (col, f"{col};layer;Energy [MIP]", 47, 0.5, 47.5, self.BINS, self.LO, self.HI),
-                f"{sel}_layer_{t}", col)}
+            d[identifier] = {}
+            for var, (bins, lo, hi, title) in self.AXES.items():
+                col = f"{sel}_{var}_{t}"
+                d[identifier][f"hist_{var}"] = rdf.Histo2D(
+                    (col, f"{col};layer;{title}", *layer, bins, lo, hi),
+                    f"{sel}_layer_{t}", col)
         return d
 
 
@@ -437,6 +443,7 @@ class Residuals:
         if hit_assoc.direction != "reco2sim":
             return {}
         t, d = self.tag, {}
+        layer = get_axis("layer")
         for identifier in self.names[self._name(hit_assoc)].keys():
             d[identifier] = {}
             for var, (bins, lo, hi, title) in self.AXES.items():
@@ -444,7 +451,7 @@ class Residuals:
                 col = f"{sel}_{var}_{t}"
                 
                 d[identifier].update({f"hist_{var}": rdf.Histo2D(
-                    (col, f"{col};layer;{title}", 47, 0.5, 47.5, bins, lo, hi),
+                    (col, f"{col};layer;{title}", *layer, bins, lo, hi),
                     f"{sel}_layer_{t}", col)})
         return d
 
