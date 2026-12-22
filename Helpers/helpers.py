@@ -6,9 +6,12 @@ from Plotting.plotting import *
 
 MIN_ENTRIES = 10  # skip slices with fewer than this many entries
 
-def write_summary_table(res_hists,stats,selection=None,min_entries=MIN_ENTRIES):
+def write_summary_table(res_hists,stats=None,selection=None,min_entries=MIN_ENTRIES):
     """One row per selection, variable and layer.
-    stats: any object with get_stats(hist) -> {name: (value, error)}, e.g. GaussFit, LangausFit, MeanStd, MedianIQR."""
+    stats: {variable: statistic}, default STATS; a variable without an entry gets DEFAULT_STAT.
+           A statistic is any object with get_stats(hist) -> {name: (value, error)}, e.g. GaussFit, LangausFit, MeanStd, MedianIQR.
+    Variables with different statistics share the table; each row fills only its own hist_ columns (the others are NaN)."""
+    stats = STATS if stats is None else stats
     rows = []
     for identifier in res_hists.keys():
         histograms = res_hists[identifier]
@@ -17,7 +20,7 @@ def write_summary_table(res_hists,stats,selection=None,min_entries=MIN_ENTRIES):
             for layer in out.keys():
                 _, counts, _ = h1(out[layer])
                 if selection is None or selection in var:      # None: every variable
-                    parameters = stats.get_stats(out[layer])
+                    parameters = stats.get(var.removeprefix("hist_"), DEFAULT_STAT).get_stats(out[layer])
                     row = {}
                     for sel in identifier:
                         for key,val in sel:
@@ -99,7 +102,13 @@ YLABELS = {
     ("hitFakeRate", "efficiency"):           "Hit fake rate",
 }
 
-FITTERS = {
+# Statistic per variable, for the summary tables and the slice plots (fits are drawn there).
+# Default: median and the half width of the central 68% (robust against tails). As in the thesis, except
+# the thesis width is the full q84 - q16 (2x) and the ellipses used the mean (override: "ellipseArea": MeanStd()).
+DEFAULT_STAT = MedianIQR()
+STATS = {
+    "resX": MedianIQR(),
+    "resY": MedianIQR(),
     "pullX": GaussFit(),
     "pullY": GaussFit(),
     "energy": LangausFit(),
@@ -123,7 +132,7 @@ def identifier_label(identifier):
     return "_".join(f"{k}_{v}" for axis in identifier for k, v in axis)
 
 def plot_slices(plotter, results, output_dir, min_entries=MIN_ENTRIES):
-    """One 1D plot per selection, variable and layer. Variables without an entry in FITTERS are drawn without a fit."""
+    """One 1D plot per selection, variable and layer. Variables whose statistic in STATS is a fit are drawn with it."""
     for identifier, hists in results.items():
         coords = dict(pair for axis in identifier for pair in axis)   # identifier: one tuple of (name, value) pairs per axis
         label = identifier_label(identifier)
@@ -132,7 +141,7 @@ def plot_slices(plotter, results, output_dir, min_entries=MIN_ENTRIES):
             var = hname.removeprefix("hist_")
             xlabel = f"{var} {AXIS_UNITS.get(var, '')}".strip()
             for layer, h in slices(h2, min_entries).items():
-                plotter.hist1d(h, output_dir, f"{var}_layer{layer}_{label}", FITTERS.get(var),
+                plotter.hist1d(h, output_dir, f"{var}_layer{layer}_{label}", fitter if isinstance(fitter := STATS.get(var), FitHistogram) else None,
                                xlabel=xlabel, label=f"layer {layer}\n{legend}")
 
 def table_view(plotter, df, xaxes, output_dir, name, references=None, logy=()):
@@ -168,6 +177,8 @@ def table_view(plotter, df, xaxes, output_dir, name, references=None, logy=()):
                     xval, xerr = tmp[xaxis], None
                 var = variable.removeprefix("hist_")     # hist_var holds the book key, e.g. hist_ellipseArea
                 for yaxis in yaxes:
+                    if tmp[f"hist_{yaxis}"].isna().all():   # a column of another statistic, e.g. median for a pull
+                        continue
                     reference = (references or {}).get((var, yaxis))
                     hlines = reference(tmp.iloc[0]) if reference else []
                     if f"hist_{yaxis}_err" in tmp:      # symmetric error, or asymmetric _err_lo/_err_hi (efficiencies)
@@ -213,6 +224,8 @@ def create2DMaps(plotter, df, yaxes, xaxes, output_dir, name):
                     if tmp.empty:
                         continue
                     for value in values:
+                        if tmp[f"hist_{value}"].isna().all():   # a column of another statistic
+                            continue
                         pivot = tmp.pivot(index=yaxis, columns=xaxis, values=f"hist_{value}")
                         pivot = pivot.reindex(index=ticks[yaxis], columns=ticks[xaxis])
                         plotter.plot_heatmap(pivot, f"{variable} {value}", output_dir,

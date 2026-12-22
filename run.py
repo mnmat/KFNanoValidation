@@ -202,11 +202,10 @@ def main(path="/Users/markmatthewman/Projects/PhD/KFNanoValidation/Samples/", ou
   
 
   # Summary tables
-  fitter = GaussFit()
-  df_res = write_summary_table(res_hists,fitter,selection="pull")
-  fitter = LangausFit()
-  df_lan = write_summary_table(result_langaus,fitter,selection="energy",min_entries=MIN_ENTRIES_LANGAUS)
-  df_unc = write_summary_table(result_uncertainty,MedianIQR())   # median: the distributions have a long upper tail
+  # statistic per variable: STATS in Helpers/helpers.py
+  df_res = write_summary_table(res_hists)
+  df_lan = write_summary_table(result_langaus,min_entries=MIN_ENTRIES_LANGAUS)
+  df_unc = write_summary_table(result_uncertainty)
   df_hiteff = pd.concat([
       write_efficiency_table(hit_eff_by_direction["sim2reco"], {"hitEfficiency": ("pass", "total"),
                                                                 "hitEfficiencyNoDouble": ("pass", "total_no_double_counting")}),
